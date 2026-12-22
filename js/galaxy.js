@@ -3,16 +3,17 @@
 import * as THREE from 'three';
 import { shared } from './bodies.js';
 import { byId } from './data.js';
+import { tr } from './lang.js';
 const V3 = THREE.Vector3, R0 = .75, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const rnd = Math.random, gs = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2832 * rnd());
 // GM = masa skupiona, v2 = kwadrat prędkości obrotu halo, a = miękkość, rt = zasięg halo, n = liczba gwiazd, R = promień dysku
 const KIT = { sgra: { GM: .0035, v2: .062, a: .07, rt: 1.1 }, m31: { GM: .004, v2: .07, a: .07, rt: 1, n: 1, R: .5 }, lmc: { GM: .001, v2: .018, a: .06, rt: .4, n: .35, R: .2 }, ton618: { GM: .016, v2: .05, a: .05, rt: .7 }, m87: { GM: .011, v2: .035, a: .05, rt: .6 }, hole: { GM: .008, v2: .018, a: .05, rt: .5 } };
-export const GAL_ADD = [['m31', 'Andromeda'], ['lmc', 'Obłok Magellana'], ['ton618', 'TON 618'], ['m87', 'M87*'], ['hole', 'Czarna dziura']];
+export const GAL_ADD = [['m31', 'Andromeda'], ['lmc', 'Obłok Magellana'], ['ton618', 'TON 618'], ['m87', 'M87*'], ['hole', 'Czarna dziura']].map(([id, n]) => [id, tr(n)]);
 
 export class Galaxy {
   constructor(root, make, small) {
     this.root = root; this.make = make; this.main = small ? 13000 : 19000; this.extra = small ? 4500 : 6500; this.max = this.main + this.extra * 2; this.ready = false; this.holes = []; this.events = []; this.running = false; this.t = 0; this.rot = 0; this.wt = 99;
-    this.marks = [['Słońce i Ziemia', 'tu jesteśmy', .4, 2.55], ['Ramię Perseusza', '', .53, 1.5], ['Ramię Tarczy-Krzyża', '', .47, 5.25]].map(([name, sub, r, a]) => ({ name, sub, r, a, g: new THREE.Object3D(), key: name }));
+    this.marks = [['Słońce i Ziemia', 'tu jesteśmy', .4, 2.55], ['Ramię Perseusza', '', .53, 1.5], ['Ramię Tarczy-Krzyża', '', .47, 5.25]].map(([name, sub, r, a]) => ({ name: tr(name), sub: tr(sub), r, a, g: new THREE.Object3D(), key: name }));
   }
   build() {
     if (this.ready) return; this.ready = true; const M = this.max; this.p = new Float32Array(M * 3); this.v = new Float32Array(M * 3); this.h = new Float32Array(M * 3); this.dead = new Uint8Array(M); this.col = new Float32Array(M * 4); this.n = 0;

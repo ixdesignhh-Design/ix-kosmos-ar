@@ -2,6 +2,7 @@
 // Masy są umowne (rosną z rozmiarem na ekranie), prawa ruchu prawdziwe: przyspieszenie ~ masa / odległość².
 import * as THREE from 'three';
 import { byId } from './data.js';
+import { T, LANG } from './lang.js';
 import { Tidal } from './tidal.js';
 import { flash } from './effects.js';
 
@@ -9,10 +10,16 @@ const V3 = THREE.Vector3, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss =
 const K = 5, a = new V3(), b = new V3(), c = new V3(), d = new V3(), q = new THREE.Quaternion();
 const gm = o => o.r * o.r * (o.k === 'star' ? .4 : o.k === 'hole' ? 3 : 1);
 const GM = o => gm(o) * (o.k === 'star' ? 6 : 1); // w swobodnym ruchu Słońce musi wyraźnie dominować
-const NAMES = { mercury: ['Merkury', 'Merkurego'], venus: ['Wenus', 'Wenus'], earth: ['Ziemia', 'Ziemię'], moon: ['Księżyc', 'Księżyc'], mars: ['Mars', 'Marsa'], jupiter: ['Jowisz', 'Jowisza'], saturn: ['Saturn', 'Saturna'], uranus: ['Uran', 'Urana'], neptune: ['Neptun', 'Neptuna'], sun: ['Słońce', 'Słońce'], hole: ['Czarna dziura', 'czarną dziurę'] };
+const NAMES = T({ mercury: ['Merkury', 'Merkurego'], venus: ['Wenus', 'Wenus'], earth: ['Ziemia', 'Ziemię'], moon: ['Księżyc', 'Księżyc'], mars: ['Mars', 'Marsa'], jupiter: ['Jowisz', 'Jowisza'], saturn: ['Saturn', 'Saturna'], uranus: ['Uran', 'Urana'], neptune: ['Neptun', 'Neptuna'], sun: ['Słońce', 'Słońce'], hole: ['Czarna dziura', 'czarną dziurę'] },
+  { mercury: ['Der Merkur', 'den Merkur'], venus: ['Die Venus', 'die Venus'], earth: ['Die Erde', 'die Erde'], moon: ['Der Mond', 'den Mond'], mars: ['Der Mars', 'den Mars'], jupiter: ['Der Jupiter', 'den Jupiter'], saturn: ['Der Saturn', 'den Saturn'], uranus: ['Der Uranus', 'den Uranus'], neptune: ['Der Neptun', 'den Neptun'], sun: ['Die Sonne', 'die Sonne'], hole: ['Das Schwarze Loch', 'das Schwarze Loch'] },
+  { mercury: ['Mercury', 'Mercury'], venus: ['Venus', 'Venus'], earth: ['Earth', 'Earth'], moon: ['The Moon', 'the Moon'], mars: ['Mars', 'Mars'], jupiter: ['Jupiter', 'Jupiter'], saturn: ['Saturn', 'Saturn'], uranus: ['Uranus', 'Uranus'], neptune: ['Neptune', 'Neptune'], sun: ['The Sun', 'the Sun'], hole: ['The black hole', 'the black hole'] });
 const FEM = new Set(['venus', 'earth', 'hole']); // [mianownik, biernik], a rodzaj: f, m lub n
-const nm = id => NAMES[id] ??= (b => b.k === 'star' ? ['Gwiazda ' + b.name.replace('Gwiazda ', ''), 'gwiazdę ' + b.name.replace('Gwiazda ', '')] : b.k === 'hole' ? ['Czarna dziura ' + b.name, 'czarną dziurę ' + b.name] : ['Planeta ' + b.name, 'planetę ' + b.name])(byId[id]);
+const nm = id => NAMES[id] ??= T(b => b.k === 'star' ? ['Gwiazda ' + b.name.replace('Gwiazda ', ''), 'gwiazdę ' + b.name.replace('Gwiazda ', '')] : b.k === 'hole' ? ['Czarna dziura ' + b.name, 'czarną dziurę ' + b.name] : ['Planeta ' + b.name, 'planetę ' + b.name],
+  b => b.k === 'star' ? (/stern$/.test(b.name) ? ['Der ' + b.name, 'den ' + b.name] : ['Der Stern ' + b.name, 'den Stern ' + b.name]) : b.k === 'hole' ? ['Das Schwarze Loch ' + b.name, 'das Schwarze Loch ' + b.name] : ['Der Planet ' + b.name, 'den Planeten ' + b.name],
+  b => b.k === 'star' ? (/Star$/.test(b.name) ? ['The ' + b.name, 'the ' + b.name] : ['The star ' + b.name, 'the star ' + b.name]) : b.k === 'hole' ? ['The black hole ' + b.name, 'the black hole ' + b.name] : ['The planet ' + b.name, 'the planet ' + b.name])(byId[id]);
 const gen = id => id === 'sun' ? 'n' : FEM.has(id) || !['mercury', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'].includes(id) ? 'f' : 'm';
+// księżyce: „Mond” i „Moon” potrzebują rodzajnika, nazwy własne nie
+const moon = (n, acc) => n === 'Mond' ? (acc ? 'den Mond' : 'Der Mond') : LANG === 'en' && n === 'Moon' ? (acc ? 'the Moon' : 'The Moon') : n;
 export const solid = o => o.k === 'planet' || o.k === 'star';
 
 /* Ślad lotu, który gaśnie ku końcowi */
@@ -110,9 +117,9 @@ export class Gravity {
       d.copy(y.p); if (!y.out) d.add(P); const far = d.distanceTo(P);
       if (!y.out && far > y.D0 * 2.3) { // Księżyc uciekł
         y.out = true; y.p.copy(d); if (o.vel) y.v.add(o.vel); let w = null, best = 0; for (const x of L) if (x !== o) { const f = gm(x) / x.g.position.distanceToSquared(P); if (f > best) { best = f; w = x; } }
-        if (w) this.tell('m' + o.id, `${nm(w.id)[0]} ${{ m: 'wytrącił', f: 'wytrąciła', n: 'wytrąciło' }[gen(w.id)]} ${m.name} z orbity. Teraz leci swobodnie.`); this.changed?.(); }
+        if (w) this.tell('m' + o.id, T(`${nm(w.id)[0]} ${{ m: 'wytrącił', f: 'wytrąciła', n: 'wytrąciło' }[gen(w.id)]} ${m.name} z orbity. Teraz leci swobodnie.`, `${nm(w.id)[0]} hat ${moon(m.name, 1)} aus der Bahn geworfen. Jetzt fliegt er frei.`, `${nm(w.id)[0]} has knocked ${moon(m.name, 1)} out of orbit. It is now flying free.`)); this.changed?.(); }
       for (const x of L) if (d.distanceTo(x.g.position) < x.r * 1.0 + m.r * sc * .5) {
-        y.gone = true; m.g.visible = false; if (x.k !== 'hole') { this.hit(d, m.r * sc * 2.2); this.mark(x, d); } this.tell('h' + m.name, x.k === 'hole' ? `${m.name} wpada do czarnej dziury.` : `${m.name} uderza w ${nm(x.id)[1]}.`); this.changed?.(); break; }
+        y.gone = true; m.g.visible = false; if (x.k !== 'hole') { this.hit(d, m.r * sc * 2.2); this.mark(x, d); } this.tell('h' + m.name, x.k === 'hole' ? T(`${m.name} wpada do czarnej dziury.`, `${moon(m.name)} fällt in das Schwarze Loch.`, `${moon(m.name)} falls into the black hole.`) : T(`${m.name} uderza w ${nm(x.id)[1]}.`, `${moon(m.name)} trifft ${nm(x.id)[1]}.`, `${moon(m.name)} hits ${nm(x.id)[1]}.`)); this.changed?.(); break; }
       if (y.out && !y.gone) { const f = 1 - ss(3, 4, far); m.g.scale.setScalar(Math.max(m.r * f, 1e-4)); if (f <= 0) { y.gone = true; m.g.visible = false; } }
       m.g.position.copy(u.moons.worldToLocal(c.copy(d))); if (!y.gone && (y.out || y.age > .3)) this.trail(m, '#cfe0ff', d, dt); else if (y.gone) this.cut(m);
     }
@@ -121,14 +128,14 @@ export class Gravity {
   /* Żar i mróz. Odległość liczona od powierzchni Słońca w jego promieniach. */
   climate(o, L, dt) {
     const own = byId[o.id].hot || 0, f = o.fx ??= { heat: 0, burn: 0, ice: 0 }; let near = 99, sun = null; for (const x of L) if (x.k === 'star') { const k = (x.g.position.distanceTo(o.g.position) - x.r - o.r * .6) / x.r; if (k < near) { near = k; sun = x; } }
-    let t = Math.max(own, sun ? ss(2, .35, near) : 0); const S1 = sun && sun.id !== 'sun' ? 'gwiazdy' : 'Słońca'; for (const h of this.crash.holes) if (h.o === o) t = Math.max(t, Math.min(.75, h.feed * 4));
+    let t = Math.max(own, sun ? ss(2, .35, near) : 0); const S1 = sun && sun.id !== 'sun' ? T('gwiazdy', 'am Stern', 'the star') : T('Słońca', 'an der Sonne', 'the Sun'), S2 = S1 === 'am Stern' ? 'vom Stern' : 'von der Sonne'; for (const h of this.crash.holes) if (h.o === o) t = Math.max(t, Math.min(.75, h.feed * 4));
     f.heat += (t - f.heat) * (1 - Math.exp(-dt * (t > f.heat ? .55 : .3))); const rock = !byId[o.id].gas; if (f.heat > .55) f.burn = Math.min(1, f.burn + (f.heat - .5) * .28 * dt);
     f.ice += ((sun && o.id === 'earth' ? ss(5.5, 9, near) : 0) - f.ice) * (1 - Math.exp(-dt * .3));
     if (sun && t > .3 && t > own) {
-      if (o.id === 'earth') { if (f.heat > .2) this.tell('e1', `Ziemia jest za blisko ${S1}. Oceany parują, a lasy wysychają.`); if (f.heat > .72) this.tell('e2', 'Oceany zniknęły, a skorupa Ziemi zaczyna się topić.'); if (f.burn > .9) this.tell('e3', 'Ziemia jest wypalona. Nawet gdy ją odsuniesz, zostanie martwą skałą.'); }
-      else if (f.heat > .4) this.tell('q' + o.id, rock ? `${nm(o.id)[0]}: skały topią się i zamieniają w lawę.` : `${nm(o.id)[0]} traci atmosferę. Gwiazda zdmuchuje ją w długi ogon, tak jak u „gorących jowiszów”.`);
+      if (o.id === 'earth') { if (f.heat > .2) this.tell('e1', T(`Ziemia jest za blisko ${S1}. Oceany parują, a lasy wysychają.`, `Die Erde ist zu nah ${S1}. Die Ozeane verdampfen, die Wälder vertrocknen.`, `Earth is too close to ${S1}. The oceans are evaporating and the forests are drying out.`)); if (f.heat > .72) this.tell('e2', T('Oceany zniknęły, a skorupa Ziemi zaczyna się topić.', 'Die Ozeane sind verschwunden, und die Erdkruste beginnt zu schmelzen.', 'The oceans are gone and the crust of the Earth is starting to melt.')); if (f.burn > .9) this.tell('e3', T('Ziemia jest wypalona. Nawet gdy ją odsuniesz, zostanie martwą skałą.', 'Die Erde ist ausgebrannt. Auch wenn Sie sie wegschieben, bleibt sie ein toter Fels.', 'Earth is burnt out. Even if you move it away, it will stay a dead rock.')); }
+      else if (f.heat > .4) this.tell('q' + o.id, rock ? T(`${nm(o.id)[0]}: skały topią się i zamieniają w lawę.`, `${nm(o.id)[0]}: Das Gestein schmilzt und wird zu Lava.`, `${nm(o.id)[0]}: the rock is melting and turning into lava.`) : T(`${nm(o.id)[0]} traci atmosferę. Gwiazda zdmuchuje ją w długi ogon, tak jak u „gorących jowiszów”.`, `${nm(o.id)[0]} verliert die Atmosphäre. Der Stern bläst sie zu einem langen Schweif, wie bei „heißen Jupitern“.`, `${nm(o.id)[0]} is losing its atmosphere. The star blows it into a long tail, as with “hot Jupiters”.`));
     }
-    if (f.ice > .5) this.tell('ice', `Ziemia jest za daleko od ${S1}. Oceany zamarzają od biegunów po równik.`);
+    if (f.ice > .5) this.tell('ice', T(`Ziemia jest za daleko od ${S1}. Oceany zamarzają od biegunów po równik.`, `Die Erde ist zu weit weg ${S2}. Die Ozeane gefrieren von den Polen bis zum Äquator.`, `Earth is too far from ${S1}. The oceans are freezing from the poles to the equator.`));
     this.apply(o, f.heat, f.burn, f.ice);
   }
   apply(o, h, bu, ic) { const x = o.g.userData.fx; if (!x) return; h = Math.max(h, byId[o.id].hot || 0); x.heat.value = h; x.burn.value = bu; x.ice.value = ic; x.atmo(h, bu); if (!this.on || !o.stress) x.pull.value.set(0, 0, 0); }
@@ -142,7 +149,7 @@ export class Gravity {
         if (!big) continue; const small = o.r < x.r * .85, lim = x.k === 'star' ? x.r * 1.12 + o.r * .7 : small ? x.r * (byId[x.id].gas ? 1.95 : 1.8) + o.r * .35 : (x.r + o.r) * 1.02, s = lim / D; if (s > sev) { sev = s; best = x; } }
       const hard = best && best.g.position.distanceTo(o.g.position) < best.r + o.r * .55; o.stress = clamp((o.stress || 0) + (sev > 1 ? (hard ? 2.5 : .42 * sev) : -.35) * dt, 0, 1);
       o.g.userData.fx.pull.value.copy(b).multiplyScalar(tide > .003 ? Math.min(.34, tide * 1.1 + o.stress * .22) : 0); o.g.userData.fx.tide.value = Math.max(ss(.03, .16, tide) * .45, o.stress);
-      if (o.stress > .25 && sev > 1) this.tell('r' + o.id, `${nm(o.id)[0]} jest za blisko: siły pływowe rozrywają ${gen(o.id) === 'f' ? 'ją' : 'go'} na kawałki.`);
+      if (o.stress > .25 && sev > 1) this.tell('r' + o.id, T(`${nm(o.id)[0]} jest za blisko: siły pływowe rozrywają ${gen(o.id) === 'f' ? 'ją' : 'go'} na kawałki.`, `Zu nah: Gezeitenkräfte reißen ${nm(o.id)[1]} in Stücke.`, `Too close: tidal forces are tearing ${nm(o.id)[1]} to pieces.`));
       if (o.stress >= 1 && o !== held && best && this.crash.bodies.length < 14) this.shred(o, best);
     }
   }

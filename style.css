@@ -85,3 +85,6 @@ body:not([data-mode=room]) .only-room,[data-mode=room] .only-sys,[data-mode=gala
 #labels .st b{font-weight:500;font-size:13px;color:#dbe7ff}#labels .st span{font-size:12px}
 #modes{min-width:0}@media(max-width:480px){#modes button{padding:0 8px;font-size:14px}}@media(max-width:372px){#modes button{padding:0 5px;font-size:13px}}
 @media(max-width:480px){.acts button{padding:0 18px}.acts .fire{padding:0 28px}}
+
+#intro .lng{margin-left:auto;display:flex;background:#ffffff14;border-radius:14px;padding:3px}#intro .lng button{background:none;min-height:38px;padding:0 11px;border-radius:11px;font-size:14px;font-weight:600;color:var(--mut)}#intro .lng [aria-pressed=true]{background:var(--ink);color:#241402}#intro header .lng+.about{margin-left:0}
+@media (max-width:480px){#intro header>span{display:none}#intro header .about{padding:0 13px}}

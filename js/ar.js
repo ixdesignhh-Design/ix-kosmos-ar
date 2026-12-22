@@ -1,4 +1,5 @@
 // AR w przeglądarce: silnik 8th Wall (działa także w Safari na iPhonie i iPadzie).
+import { T } from './lang.js';
 import { Pose, gyro } from './pose.js';
 import { Quaternion, Vector3 } from 'three';
 let ready;
@@ -11,7 +12,7 @@ export function loadEngine() {
     window.addEventListener('xrloaded', () => ok(window.XR8), { once: true });
     const s = document.createElement('script');
     s.src = 'lib/xr/xr.js'; s.async = true; s.dataset.preloadChunks = 'slam';
-    s.onerror = () => { ready = null; bad(new Error('Nie udało się pobrać silnika AR. Sprawdź internet i spróbuj ponownie.')); };
+    s.onerror = () => { ready = null; bad(new Error(T('Nie udało się pobrać silnika AR. Sprawdź internet i spróbuj ponownie.', 'Die AR-Engine konnte nicht geladen werden. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.', 'The AR engine could not be loaded. Check your internet connection and try again.'))); };
     document.head.append(s);
   });
 }
@@ -20,7 +21,7 @@ export function loadEngine() {
 export async function askMotion() {
   for (const E of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
     if (E?.requestPermission && await E.requestPermission() !== 'granted')
-      throw new Error('Bez dostępu do czujników ruchu AR nie zadziała. Zamknij kartę, otwórz ją ponownie i wybierz „Pozwól”.');
+      throw new Error(T('Bez dostępu do czujników ruchu AR nie zadziała. Zamknij kartę, otwórz ją ponownie i wybierz „Pozwól”.', 'Ohne Zugriff auf die Bewegungssensoren funktioniert AR nicht. Schließen Sie den Tab, öffnen Sie ihn erneut und wählen Sie „Erlauben“.', 'AR does not work without access to the motion sensors. Close the tab, open it again and choose “Allow”.'));
   }
 }
 

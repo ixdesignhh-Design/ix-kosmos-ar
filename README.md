@@ -15,6 +15,7 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/pose.js` stabilizator AR: gdy silnik zgubi pokój, obraz trzyma żyroskop
 - `js/planets.glsl.js` animacje powierzchni i pogody planet
 - `js/ar.js` połączenie z silnikiem 8th Wall
+- `js/lang.js`, `js/dict.js` języki PL/DE/EN: wybór języka i słownik (polski tekst → niemiecki, angielski); `?lang=de` wymusza język
 - `js/data.js` dane i pozycje planet (elementy orbitalne JPL)
 
 Licencje: tekstury Solar System Scope (CC BY 4.0; mniejsze księżyce to przebarwiona tekstura Księżyca), three.js (MIT), font Jost (OFL). `lib/xr` to 8th Wall Engine, © 2026 Niantic Spatial, Inc., na warunkach `lib/xr/LICENSE`: darmowy, ale nie wolno go używać w produkcie płatnym, którego wartość wynika głównie z tego silnika, ani usuwać informacji o autorze.

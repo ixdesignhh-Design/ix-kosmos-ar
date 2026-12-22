@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js';
+import { T, tr, LOC } from './lang.js';
 import { CATS, PLANETS, byId, helio, AU_KM } from './data.js';
 import { makeBody, floorGlow, shared, screen } from './bodies.js';
 import { dimmer, bakeCracks, shell, studioRoom, studioSky, sparks, flash, ripple, H } from './effects.js';
@@ -73,7 +74,7 @@ function layoutSystem() {
 const gal = new Galaxy(galG, id => makeBody(id, sysSun), isMobile());
 function addGal(id) {
   if (gal.live) endTidal(); const n = gal.holes.length, a = n * 2.1 + .6, p = new V3(Math.cos(a) * .72, .05, Math.sin(a) * .5 + .15), o = gal.add(id, p);
-  if (!o) return toast('Wystarczy pięć dodatkowych obiektów. Usuń któryś, żeby dodać następny.'); toast(`${byId[id].name}: przeciągnij, gdzie chcesz, i naciśnij „Działaj”.`); ui();
+  if (!o) return toast(T('Wystarczy pięć dodatkowych obiektów. Usuń któryś, żeby dodać następny.', 'Fünf zusätzliche Objekte reichen. Entfernen Sie eins, um ein neues hinzuzufügen.', 'Five extra objects are enough. Remove one to add another.')); toast(T(`${byId[id].name}: przeciągnij, gdzie chcesz, i naciśnij „Działaj”.`, `${byId[id].name}: an die gewünschte Stelle ziehen und auf „Los“ tippen.`, `${byId[id].name}: drag it where you want and tap “Go”.`)); ui();
 }
 
 /* ---------- tryby ---------- */
@@ -84,7 +85,7 @@ function setMode(m) {
   simT = Date.now(); S.speed = m === 'real' ? 1 : 4; $('#info').open = m !== 'room';
   if (sysG.visible) {
     layoutSystem(); sysG.scale.setScalar(m === 'system' ? S.scale : 1); centre();
-    if (m === 'real' && !load('ix-kosmos-set').seenReal) { S.seenReal = 1; toast('Każda planeta stoi w prawdziwej proporcji odległości i tam, gdzie jest dzisiaj. Przejdź się do niej.'); }
+    if (m === 'real' && !load('ix-kosmos-set').seenReal) { S.seenReal = 1; toast(T('Każda planeta stoi w prawdziwej proporcji odległości i tam, gdzie jest dzisiaj. Przejdź się do niej.', 'Jeder Planet steht im echten Abstandsverhältnis und dort, wo er heute ist. Gehen Sie zu ihm hin.', 'Every planet stands at its true relative distance and where it is today. Walk over to it.')); }
   }
   studioView(); ui(); save();
 }
@@ -114,23 +115,23 @@ function ui() {
   if (b) {
     $('#name').textContent = b.name; $('#note').textContent = b.note;
     $('#facts').replaceChildren(...b.facts.map(([k, v]) => { const d = document.createElement('div'), t = document.createElement('dt'), x = document.createElement('dd'); t.textContent = k; x.textContent = v; d.append(t, x); return d; }));
-    $('#own').hidden = !own; $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? 'Postaw tutaj' : 'Weź do ręki';
+    $('#own').hidden = !own; $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
     if (own && !sel.gal) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
   }
-  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? 'Zapadnij Słońce' : 'Zapadnij gwiazdę'; $('#undo').hidden = !(nova || cr.want > 0);
+  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Zapadnij Słońce', 'Sonne kollabieren lassen', 'Collapse the Sun') : T('Zapadnij gwiazdę', 'Stern kollabieren lassen', 'Collapse the star'); $('#undo').hidden = !(nova || cr.want > 0);
   $('#rip').hidden = !!nova || cr.want > 0;
-  if (mode === 'galaxy') { const r = gal.running; $('#act').hidden = !!sel || gal.live && !r; $('#act').textContent = r ? 'Zatrzymaj' : 'Działaj'; $('#slow').hidden = !r || !!sel; $('#slow').textContent = slowmo < 1 ? 'Normalne tempo' : 'Zwolnij'; $('#back').hidden = !gal.live || !!sel; $('#back').textContent = 'Od nowa'; return; }
-  const run = tidal.running; $('#act').hidden = !!sel || run || !(canAct() || canFree()); $('#act').textContent = grav.free ? 'Zatrzymaj' : 'Działaj'; $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? 'Normalne tempo' : 'Zwolnij'; $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? 'Przywróć planety' : 'Cofnij';
+  if (mode === 'galaxy') { const r = gal.running; $('#act').hidden = !!sel || gal.live && !r; $('#act').textContent = r ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !r || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !gal.live || !!sel; $('#back').textContent = T('Od nowa', 'Von vorn', 'Start over'); return; }
+  const run = tidal.running; $('#act').hidden = !!sel || run || !(canAct() || canFree()); $('#act').textContent = grav.free ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? T('Przywróć planety', 'Planeten zurückholen', 'Restore planets') : T('Cofnij', 'Zurücksetzen', 'Undo');
   $('#speedv').textContent = SPEEDS[S.speed][1]; $('#speed').value = S.speed;
-  $('#scale').value = Math.log(S.scale); $('#scalev').textContent = `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`;
+  $('#scale').value = Math.log(S.scale); $('#scalev').textContent = T(`Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`, `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m von der Sonne`, `Neptune ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m from the Sun`);
   document.querySelectorAll('#aus button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.au === S.au));
   $('#truesize').checked = S.real;
-  const mg = MAG[S.au]; $('#aunote').textContent = `1 m = ${nf(149.6 / S.au, 0)} mln km. ` + (S.real ? `Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.` : `Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`);
+  const mg = MAG[S.au]; $('#aunote').textContent = T(`1 m = ${nf(149.6 / S.au, 0)} mln km. `, `1 m = ${nf(149.6 / S.au, 0)} Mio. km. `, `1 m = ${nf(149.6 / S.au, 0)} million km. `) + (S.real ? T(`Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Die Erde misst ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, die Sonne ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Earth is ${nf(12742 / AU_KM * S.au * 1000, 2)} mm across, the Sun ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`) : T(`Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`, `Planeten ${mg[0]}× vergrößert, Sonne ${mg[1]}×.`, `Planets enlarged ${mg[0]}×, the Sun ${mg[1]}×.`));
 }
-const nf = (x, d) => x.toLocaleString('pl-PL', { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
+const nf = (x, d) => x.toLocaleString(LOC, { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
 const metres = m => m >= 1 ? nf(m, 1) + ' m' : nf(m * 100, 0) + ' cm';
 function sizes() { if (!sel || sel.sys) return; camera.getWorldPosition(cp); $('#sizev').textContent = metres(sel.r * 2); $('#distv').textContent = metres(cp.distanceTo(sel.g.position)); }
-const SPEEDS = [[0, 'zatrzymany'], [1, 'na żywo'], [3600, '1 godz. / s'], [86400, '1 dzień / s'], [604800, '1 tydzień / s'], [2592000, '1 miesiąc / s'], [31557600, '1 rok / s']];
+const SPEEDS = [[0, T('zatrzymany', 'angehalten', 'paused')], [1, T('na żywo', 'live', 'live')], [3600, T('1 godz. / s', '1 Std. / s', '1 hour / s')], [86400, T('1 dzień / s', '1 Tag / s', '1 day / s')], [604800, T('1 tydzień / s', '1 Woche / s', '1 week / s')], [2592000, T('1 miesiąc / s', '1 Monat / s', '1 month / s')], [31557600, T('1 rok / s', '1 Jahr / s', '1 year / s')]];
 let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
 
 /* ---------- supernowa i pękający pokój ---------- */
@@ -142,7 +143,7 @@ function startNova() {
   else { n.hole = addObj('hole', o.g.position, clamp(o.r * .8, .03, 1)); n.hole.temp = true; n.r = n.hole.r; }
   n.hole.hidden = true; n.hole.g.visible = false; nova = n; carry = false; select(null); boomSound();
   const m = byId[o.id].m, nm = byId[o.id].name;
-  setTimeout(() => toast(m < 8 ? `Naprawdę ${nm} to za lekka gwiazda: czarne dziury powstają z gwiazd około 20 razy cięższych od Słońca. Ta skończy jako biały karzeł.` : m < 20 ? `${nm} naprawdę wybuchnie jako supernowa. Zostanie po niej najpewniej gwiazda neutronowa, a może czarna dziura.` : `${nm} jest tak ciężka, że naprawdę może po wybuchu zostawić czarną dziurę.`, 9000), 9000);
+  setTimeout(() => toast(m < 8 ? T(`Naprawdę ${nm} to za lekka gwiazda: czarne dziury powstają z gwiazd około 20 razy cięższych od Słońca. Ta skończy jako biały karzeł.`, `In Wirklichkeit ist dieser Stern zu leicht (${nm}): Schwarze Löcher entstehen aus Sternen, die etwa 20-mal schwerer sind als die Sonne. Dieser endet als Weißer Zwerg.`, `In reality this star is too light (${nm}): black holes form from stars about 20 times heavier than the Sun. This one will end as a white dwarf.`) : m < 20 ? T(`${nm} naprawdę wybuchnie jako supernowa. Zostanie po niej najpewniej gwiazda neutronowa, a może czarna dziura.`, `${nm} wird wirklich als Supernova explodieren. Übrig bleibt höchstwahrscheinlich ein Neutronenstern, vielleicht ein Schwarzes Loch.`, `${nm} really will explode as a supernova. It will most likely leave a neutron star, or perhaps a black hole.`) : T(`${nm} jest tak ciężka, że naprawdę może po wybuchu zostawić czarną dziurę.`, `${nm} ist so schwer, dass nach der Explosion wirklich ein Schwarzes Loch übrig bleiben kann.`, `${nm} is so heavy that it really may leave a black hole after exploding.`), 9000), 9000);
 }
 function rip() { // samo pękanie, bez wybuchu
   const p = ahead(2.2); p.y = clamp(p.y, .4, 2.2); openRoom(p); cr.want = 1; ui();
@@ -158,9 +159,9 @@ const canAct = () => { const h = holesNow().length; return h > 1 || (h && victim
 let tHoles = [];
 const canFree = () => mode === 'room' && !nova && !tidal.running && !objs.some(o => o.k === 'hole') && objs.filter(o => !o.hidden && solid(o)).length > 1;
 function startTidal() {
-  if (mode === 'galaxy') { if (gal.running) gal.running = false; else { select(null); gal.start(); if (gal.holes.length > 1) rumble(); else toast('Gwiazdy krążą teraz naprawdę: bliższe środka szybciej. Dodaj drugą czarną dziurę albo galaktykę, żeby zobaczyć zderzenie.'); } return ui(); }
+  if (mode === 'galaxy') { if (gal.running) gal.running = false; else { select(null); gal.start(); if (gal.holes.length > 1) rumble(); else toast(T('Gwiazdy krążą teraz naprawdę: bliższe środka szybciej. Dodaj drugą czarną dziurę albo galaktykę, żeby zobaczyć zderzenie.', 'Die Sterne kreisen jetzt wirklich: je näher am Zentrum, desto schneller. Fügen Sie ein zweites Schwarzes Loch oder eine Galaxie hinzu, um eine Kollision zu sehen.', 'The stars are really orbiting now: faster the closer they are to the centre. Add a second black hole or a galaxy to see a collision.')); } return ui(); }
   if (grav.free) { grav.free = false; return ui(); }
-  if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(); toast('Planety krążą teraz według praw grawitacji. Złap którąś i przesuń, a zmienisz tory pozostałych.'); return ui(); }
+  if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(); toast(T('Planety krążą teraz według praw grawitacji. Złap którąś i przesuń, a zmienisz tory pozostałych.', 'Die Planeten kreisen jetzt nach den Gesetzen der Schwerkraft. Verschieben Sie einen, und die Bahnen der anderen ändern sich.', 'The planets now move by the laws of gravity. Grab one and move it to change the paths of the others.')); return ui(); }
   if (tidal.running || !canAct()) return; grav.free = false; select(null); const v = victims(); scene.updateMatrixWorld(true); const items = [];
   for (const o of v) {
     const ud = o.g.userData, b = byId[o.id], it = { id: o.id, node: ud.ball, r: ud.ball.getWorldScale(new V3()).x, tex: b.tex, ring: b.ring, sunU: { value: o.sunU ? o.sunU.value.clone() : new V3(-3, 4.5, 4) } }; items.push(it);
@@ -183,7 +184,7 @@ function tickTidal(dt) {
   tidal.update(dt * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y);
   for (const e of tidal.events.splice(0)) { // zderzenie czarnych dziur
     e.dead.hidden = true; e.dead.g.visible = false; bang.position.copy(e.pos); bang.scale.setScalar(clamp(e.R / .3, .5, 1.6)); wave.userData.at.copy(e.pos); mergeT = 0; wave.visible = bang.visible = true; chirp();
-    e.into.g.userData.boost = 1; toast((e.dead.id !== 'hole' && e.into.id !== 'hole' ? `${byId[e.into.id].name} i ${byId[e.dead.id].name} się połączyły.` : 'Czarne dziury się połączyły.') + ' Około 5% masy uciekło jako fale grawitacyjne.');
+    e.into.g.userData.boost = 1; toast((e.dead.id !== 'hole' && e.into.id !== 'hole' ? T(`${byId[e.into.id].name} i ${byId[e.dead.id].name} się połączyły.`, `${byId[e.into.id].name} und ${byId[e.dead.id].name} sind verschmolzen.`, `${byId[e.into.id].name} and ${byId[e.dead.id].name} have merged.`) : T('Czarne dziury się połączyły.', 'Die Schwarzen Löcher sind verschmolzen.', 'The black holes have merged.')) + T(' Około 5% masy uciekło jako fale grawitacyjne.', ' Etwa 5 % der Masse sind als Gravitationswellen entwichen.', ' About 5% of the mass escaped as gravitational waves.'));
   }
   mergeT += dt * (slowmo < 1 ? .5 : 1); if (wave.visible) { wave.userData.u.uP.value = Math.min(1, mergeT / 2.6); if (mergeT > 2.6) wave.visible = false; }
   if (bang.visible) { bang.material.uniforms.uI.value = 1.2 * Math.exp(-mergeT * 2.4); if (mergeT > 3) bang.visible = false; }
@@ -191,14 +192,14 @@ function tickTidal(dt) {
     const u = h.o.g.userData; u.busy = true; u.feed.value = Math.min(1.6, h.feed * 3 + (byId[h.o.id].feed || 0)); u.out.value += (tidal.diskOut(h) - u.out.value) * Math.min(1, dt * 4);
     if (tidal.running && !h.o.sys) { h.o.g.position.copy(h.pos); h.o.r = h.R * (1 + .12 * Math.min(1, tidal.eaten / (tidal.total || 1))); }
   }
-  if (wasRun !== tidal.running) { wasRun = tidal.running; if (!wasRun && tHoles.length) toast(gone.length ? 'Po wszystkim. Po planetach zostało tylko światło dysku.' : 'Została jedna, większa czarna dziura.'); ui(); }
+  if (wasRun !== tidal.running) { wasRun = tidal.running; if (!wasRun && tHoles.length) toast(gone.length ? T('Po wszystkim. Po planetach zostało tylko światło dysku.', 'Alles vorbei. Von den Planeten ist nur das Licht der Scheibe geblieben.', 'It is all over. Only the light of the disk remains of the planets.') : T('Została jedna, większa czarna dziura.', 'Ein einziges, größeres Schwarzes Loch ist geblieben.', 'One larger black hole remains.')); ui(); }
 }
 let mergeT = 9, galT = 99;
 function tickGal(dt) {
   gal.tick(Math.min(dt, .05) * (gal.live ? slowmo : 1), screen.uRes.value.y);
   for (const e of gal.events.splice(0)) { // zderzenie jąder galaktyk
     const p = e.a.g.getWorldPosition(new V3()), k = galG.scale.x; bang.position.copy(p); bang.scale.setScalar(.75 * k); burst.position.copy(p); burst.scale.setScalar(.22 * k); wave.userData.at.copy(p); mergeT = galT = 0; wave.visible = bang.visible = burst.visible = true; chirp();
-    toast(`${byId[e.b.id].name} łączy się z ${e.a.main ? 'sercem Drogi Mlecznej' : 'drugą czarną dziurą'}. Fala rozpala nowe gwiazdy, a z centrum strzelają dżety: tak rodzi się kwazar.`, 9000);
+    toast(T(`${byId[e.b.id].name} łączy się z ${e.a.main ? T('sercem Drogi Mlecznej', 'dem Herzen der Milchstraße', 'the heart of the Milky Way') : T('drugą czarną dziurą', 'dem zweiten Schwarzen Loch', 'the second black hole')}. Fala rozpala nowe gwiazdy, a z centrum strzelają dżety: tak rodzi się kwazar.`, `${byId[e.b.id].name} verschmilzt mit ${e.a.main ? T('sercem Drogi Mlecznej', 'dem Herzen der Milchstraße', 'the heart of the Milky Way') : T('drugą czarną dziurą', 'dem zweiten Schwarzen Loch', 'the second black hole')}. Die Druckwelle entzündet neue Sterne, und aus dem Zentrum schießen Jets: So entsteht ein Quasar.`, `${byId[e.b.id].name} merges with ${e.a.main ? T('sercem Drogi Mlecznej', 'dem Herzen der Milchstraße', 'the heart of the Milky Way') : T('drugą czarną dziurą', 'dem zweiten Schwarzen Loch', 'the second black hole')}. The shock wave ignites new stars and jets shoot from the centre: this is how a quasar is born.`), 9000);
   }
   galT += dt * slowmo; if (burst.visible && !nova) { burst.userData.u.uP.value = galT * 2.2; if (galT > 6) burst.visible = false; }
 }
@@ -265,7 +266,7 @@ function inspect(id) {
   if (insp) return; const g = makeBody(id, inspSun); if (g.userData.moons) g.userData.moons.visible = false; inspG.add(g); const kd = byId[id].k;
   insp = { id, g, r: id === 'saturn' ? .11 : kd === 'hole' ? .085 : kd === 'neb' ? .24 : kd === 'con' ? .2 : id === 'crabpulsar' ? .06 : .15, d: .85, s: 0, q: camera.quaternion.clone(), vx: 0, vy: 0, was: [roomG.visible, sysG.visible, galG.visible] }; roomG.visible = sysG.visible = galG.visible = false;
   g.position.copy(ahead(insp.d)); if (controls) { insp.cam = camera.position.clone(); insp.tgt = controls.target.clone(); controls.target.copy(g.position); controls.enabled = false; }
-  document.body.classList.add('insp'); $('#iname').textContent = byId[id].name; $('#ihint').textContent = ar ? 'Obracaj telefon albo przeciągnij palcem. Rozsuń dwa palce, żeby powiększyć.' : 'Przeciągnij, żeby obrócić. Rozsuń dwa palce albo użyj kółka, żeby powiększyć.'; select(null);
+  document.body.classList.add('insp'); $('#iname').textContent = byId[id].name; $('#ihint').textContent = ar ? T('Obracaj telefon albo przeciągnij palcem. Rozsuń dwa palce, żeby powiększyć.', 'Gerät drehen oder mit dem Finger ziehen. Zwei Finger spreizen zum Vergrößern.', 'Turn your phone or drag with a finger. Spread two fingers to zoom in.') : T('Przeciągnij, żeby obrócić. Rozsuń dwa palce albo użyj kółka, żeby powiększyć.', 'Ziehen zum Drehen. Zwei Finger spreizen oder Mausrad zum Vergrößern.', 'Drag to rotate. Spread two fingers or use the wheel to zoom in.'); select(null);
 }
 function endInspect() {
   if (!insp) return; inspG.clear(); [roomG.visible, sysG.visible, galG.visible] = insp.was; if (controls) { controls.target.copy(insp.tgt); controls.enabled = true; } insp = null; document.body.classList.remove('insp'); ui();
@@ -309,7 +310,7 @@ function tick(now) {
       o.g.updateMatrixWorld(true); o.g.userData.tick(dt * (S.speed ? 1 : 0), clock);
     }
     sysGlow.visible = mode === 'system' && !nova?.fired; sysGlow.position.set(sysG.position.x, .002, sysG.position.z); sysGlow.scale.setScalar(2.6 * S.scale);
-    const d = new Date(simT); $('#date').textContent = d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+    const d = new Date(simT); $('#date').textContent = d.toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' });
   } else sysGlow.visible = false;
   tidalVis(!insp);
   if (insp) tickInspect(dt); else { tickNova(dt); tickTidal(dt); if (mode === 'galaxy') tickGal(dt); if (mode === 'room') { grav.tick(Math.min(dt, .05) * slowmo, clock, drag && moved > 6 ? drag.o : carry ? sel : null, tidal.running || !!nova); grav.crash.update(Math.min(dt, .05) * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y); const dy = grav.dirty; if (dy !== wasDirty) { wasDirty = dy; ui(); } } }
@@ -378,12 +379,12 @@ function studio() {
 
 /* ---------- AR ---------- */
 async function goAR() {
-  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Uruchamiam…'; $('#err').textContent = '';
+  const btn = $('#go'); btn.disabled = true; btn.textContent = T('Uruchamiam…', 'Wird gestartet …', 'Starting…'); $('#err').textContent = '';
   try {
     const m = askMotion(); loadEngine(); await m;
     const cv = $('#car'); let first = true, okCam = false;
-    const guard = setTimeout(() => { if (first) fail(new Error('Aparat nie wystartował. Sprawdź, czy strona ma do niego dostęp, i odśwież ją.')); }, 30000);
-    const fail = e => { clearTimeout(guard); console.error(e); $('#err').textContent = e?.message || 'AR nie działa na tym urządzeniu. Zostaje podgląd 3D.'; btn.disabled = false; btn.textContent = 'Spróbuj ponownie'; };
+    const guard = setTimeout(() => { if (first) fail(new Error(T('Aparat nie wystartował. Sprawdź, czy strona ma do niego dostęp, i odśwież ją.', 'Die Kamera ist nicht gestartet. Prüfen Sie, ob die Seite darauf zugreifen darf, und laden Sie sie neu.', 'The camera did not start. Check that the page may use it, then reload.'))); }, 30000);
+    const fail = e => { clearTimeout(guard); console.error(e); $('#err').textContent = e?.message || T('AR nie działa na tym urządzeniu. Zostaje podgląd 3D.', 'AR funktioniert auf diesem Gerät nicht. Die 3D-Vorschau bleibt verfügbar.', 'AR does not work on this device. The 3D preview is still available.'); btn.disabled = false; btn.textContent = T('Spróbuj ponownie', 'Erneut versuchen', 'Try again'); };
     ar = null;
     const api = await startAR({ canvas: cv,
       onStart(gl, w, h) {
@@ -397,21 +398,21 @@ async function goAR() {
         const e = camera.projectionMatrix.elements; for (let i = 0; i < 16; i++) e[i] = r.intrinsics[i];
         const n = .02, f = 3000; e[10] = -(f + n) / (f - n); e[14] = -2 * f * n / (f - n); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
         camera.updateMatrixWorld(true); trackHint(r);
-        if (first) { first = false; enter(); if (!objs.length) starter(); toast('Poruszaj powoli urządzeniem, żeby AR rozpoznał pokój. Najlepiej skieruj je chwilę na podłogę.'); }
+        if (first) { first = false; enter(); if (!objs.length) starter(); toast(T('Poruszaj powoli urządzeniem, żeby AR rozpoznał pokój. Najlepiej skieruj je chwilę na podłogę.', 'Bewegen Sie das Gerät langsam, damit AR das Zimmer erkennt. Am besten kurz auf den Boden richten.', 'Move the device slowly so that AR can recognise the room. Pointing it at the floor for a moment works best.')); }
         const t = performance.now(); adapt(t); tick(t);
       },
       onRender() { if (!renderer || !ar || first) return; renderer.resetState(); renderer.clearDepth(); draw(); renderer.resetState(); },
       onSize(w, h) { if (!ar) return; renderer.setSize(w, h, false); sized(w, h); },
-      onStatus(s) { if (s === 'failed') fail(new Error('Brak dostępu do aparatu. Zezwól na niego w ustawieniach przeglądarki i odśwież stronę.')); },
+      onStatus(s) { if (s === 'failed') fail(new Error(T('Brak dostępu do aparatu. Zezwól na niego w ustawieniach przeglądarki i odśwież stronę.', 'Kein Zugriff auf die Kamera. Erlauben Sie ihn in den Browsereinstellungen und laden Sie die Seite neu.', 'No access to the camera. Allow it in the browser settings and reload the page.'))); },
       onError(e) { if (first) fail(e); else console.error(e); },
     });
     if (ar) ar = api;
-  } catch (e) { $('#err').textContent = e.message; btn.disabled = false; btn.textContent = 'Spróbuj ponownie'; }
+  } catch (e) { $('#err').textContent = e.message; btn.disabled = false; btn.textContent = T('Spróbuj ponownie', 'Erneut versuchen', 'Try again'); }
 }
 let badT = 0;
 function trackHint(r) {
   const bad = r.lost || (r.wasOk && r.status !== 'NORMAL'); badT = bad ? badT + 1 : 0; const on = badT > 25 && !insp; if ($('#track').hidden === on) $('#track').hidden = !on;
-  if (on) $('#track').textContent = r.reason === 'TOO_MUCH_MOTION' ? 'Za szybko. Ruszaj wolniej.' : r.reason === 'NOT_ENOUGH_TEXTURE' ? 'Za mało szczegółów. Skieruj na podłogę lub meble.' : 'Szukam pokoju. Wróć do miejsca, które już widać było.';
+  if (on) $('#track').textContent = r.reason === 'TOO_MUCH_MOTION' ? T('Za szybko. Ruszaj wolniej.', 'Zu schnell. Bewegen Sie sich langsamer.', 'Too fast. Move more slowly.') : r.reason === 'NOT_ENOUGH_TEXTURE' ? T('Za mało szczegółów. Skieruj na podłogę lub meble.', 'Zu wenig Details. Auf Boden oder Möbel richten.', 'Not enough detail. Point at the floor or furniture.') : T('Szukam pokoju. Wróć do miejsca, które już widać było.', 'Ich suche das Zimmer. Zurück zu einer Stelle, die schon zu sehen war.', 'Looking for the room. Go back to a spot that was already in view.');
 }
 function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); for (const o of s.o || []) if (byId[o.id] && !(o.k === 'hole' && !o.r)) { const n = addObj(o.id, new V3(...o.p), o.r); if (o.y !== undefined) n.g.rotation.y = o.y; } }
 function starter() {
@@ -485,10 +486,10 @@ function thumb(b) { // miniatura na półce
 }
 function item(b, name, fn) { const x = document.createElement('button'), s = document.createElement('span'); s.textContent = name; x.append(thumb(b), s); x.onclick = fn; return x; }
 function place(b) {
-  if (objs.length > (b.pair ? 22 : 23)) return toast('To już 24 obiekty. Usuń któryś, żeby dodać następny.');
+  if (objs.length > (b.pair ? 22 : 23)) return toast(T('To już 24 obiekty. Usuń któryś, żeby dodać następny.', 'Das sind schon 24 Objekte. Entfernen Sie eins, um ein neues hinzuzufügen.', 'That is already 24 objects. Remove one to add another.'));
   const d = b.k === 'planet' ? 1.3 : 1.9, p = ahead(controls ? camera.position.distanceTo(controls.target) * .8 : d); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
-  if (b.pair) { select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); return toast('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.'); }
-  select(addObj(b.id, p)); save(); if (b.k === 'hole' && objs.length > 1) toast('Zamknij kartę i naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.');
+  if (b.pair) { select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); return toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.')); }
+  select(addObj(b.id, p)); save(); if (b.k === 'hole' && objs.length > 1) toast(T('Zamknij kartę i naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Schließen Sie die Karte und tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Close the card and tap “Go”. Several black holes will also circle each other until they merge.'));
 }
 function shelf(n) { $('#shelf').replaceChildren(...CATS[n][1].map(b => item(b, b.name, () => place(b)))); $('#shelf').scrollLeft = 0; [...$('#cats').children].forEach((c, i) => c.setAttribute('aria-pressed', i === n)); }
 $('#cats').append(...CATS.map(([name], n) => { const x = document.createElement('button'); x.textContent = name; x.onclick = () => { shelf(n); x.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }; return x; })); shelf(0);
@@ -523,9 +524,9 @@ $('#try').onclick = () => { enter(); if (!objs.length) starter(); $('#bgrow').hi
 
 /* ---------- start ---------- */
 if (window.top !== window) $('#shot').hidden = $('#arlic').hidden = true;
-if (!arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); $('#err').textContent = window.top !== window ? 'To okno pozwala tylko na podgląd 3D. AR działa po otwarciu aplikacji pod jej własnym adresem.' : 'Ta przeglądarka nie daje dostępu do aparatu. Otwórz stronę przez https w Safari albo Chrome.'; }
+if (!arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); $('#err').textContent = window.top !== window ? T('To okno pozwala tylko na podgląd 3D. AR działa po otwarciu aplikacji pod jej własnym adresem.', 'In diesem Fenster läuft nur die 3D-Vorschau. AR funktioniert, wenn Sie die App unter ihrer eigenen Adresse öffnen.', 'This window only allows the 3D preview. AR works when you open the app at its own address.') : T('Ta przeglądarka nie daje dostępu do aparatu. Otwórz stronę przez https w Safari albo Chrome.', 'Dieser Browser gibt keinen Zugriff auf die Kamera. Öffnen Sie die Seite über https in Safari oder Chrome.', 'This browser gives no access to the camera. Open the page over https in Safari or Chrome.'); }
 else if (isMobile()) loadEngine().catch(() => {});
-else $('#err').textContent = 'AR otwórz na telefonie lub tablecie. Tutaj obejrzysz podgląd 3D.';
+else $('#err').textContent = T('AR otwórz na telefonie lub tablecie. Tutaj obejrzysz podgląd 3D.', 'AR öffnen Sie auf Smartphone oder Tablet. Hier sehen Sie die 3D-Vorschau.', 'Open AR on a phone or tablet. Here you can use the 3D preview.');
 for (const b of document.querySelectorAll('.about')) b.onclick = () => { $('#more').open = false; $('#about').showModal(); };
 $('#about').onclick = e => { if (e.target === $('#about')) $('#about').close(); };
 if (window.top !== window) $('#arlic2').hidden = true;

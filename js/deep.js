@@ -1,5 +1,6 @@
 // Obiekty spoza Układu Słonecznego: tekstury egzoplanet, mgławice (objętość 3D) i gwiazdozbiory.
 import * as THREE from 'three';
+import { T, LOC } from './lang.js';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 // szybki szum na siatce 32³
 const L = new Float32Array(32768); { let s = 7; for (let i = 0; i < 32768; i++) { s = (s * 16807) % 2147483647; L[i] = s / 2147483647; } }
@@ -94,6 +95,6 @@ export function constellation(b, uT) {
   P.forEach((p, i) => { p.sub(mid).multiplyScalar(k); p.z = .7 - 1.5 * (lg[i] - lo) / Math.max(hi - lo, .2); });
   const ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(b.lines.map(i => P[i])), new THREE.LineBasicMaterial({ color: '#8fb4ff', transparent: true, opacity: .55, depthWrite: false })); ln.renderOrder = -1; ln.frustumCulled = false;
   const sp = starSprites(P.flatMap(p => p.toArray()), b.stars.map(s => .36 - s[4] * .055), b.stars.flatMap(s => s[5]), uT);
-  const stars = b.stars.map((s, i) => { const o = new THREE.Object3D(); o.position.copy(P[i]); g.add(o); return { name: s[0], sub: s[3].toLocaleString('pl-PL') + ' lat św.', g: o, key: THREE.MathUtils.generateUUID() }; });
+  const stars = b.stars.map((s, i) => { const o = new THREE.Object3D(); o.position.copy(P[i]); g.add(o); return { name: s[0], sub: s[3].toLocaleString(LOC) + T(' lat św.', ' Lj.', ' ly'), g: o, key: THREE.MathUtils.generateUUID() }; });
   g.add(ln, sp); g.userData = { b, ball: sp, stars, tick() {} }; return g;
 }

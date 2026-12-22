@@ -59,6 +59,12 @@ for (const b of BODIES) b.k = b.id === 'sun' ? 'star' : b.id === 'hole' ? 'hole'
 Object.assign(BODIES[0], { m: 1 });
 export const CATS = [['Układ', BODIES.filter(b => b.id !== 'hole')], ['Gwiazdy', STARS], ['Egzoplanety', EXO], ['Czarne dziury', [...HOLES, BODIES.find(b => b.id === 'hole')]], ['Mgławice', NEBULAE], ['Gwiazdozbiory', CONST]].map(([n, l]) => [tr(n), l]);
 export const byId = Object.fromEntries([...BODIES, ...STARS, ...EXO, ...HOLES, ...HIDDEN, ...NEBULAE, ...CONST].map(b => [b.id, b]));
+// Prawdziwe promienie [km] do porównywania wielkości, zgodne z opisami w katalogu (czarne dziury: horyzont).
+const SUN = 695700, EAR = 6371, JUP = 69911;
+const REAL = { betelgeuse: 760 * SUN, antares: 680 * SUN, vycma: 1400 * SUN, aldebaran: 45 * SUN, polaris: 45 * SUN, sirius: 1.7 * SUN, vega: 2.6 * SUN, rigel: 75 * SUN, proxima: .15 * SUN, siriusb: 6000, crabpulsar: 10,
+  proximab: 1.1 * EAR, trappist1e: .92 * EAR, kepler186f: 1.17 * EAR, kepler452b: 1.6 * EAR, kepler22b: 2.1 * EAR, k218b: 2.6 * EAR, cancri55e: 1.9 * EAR, hd189733b: 1.1 * JUP, peg51b: 1.2 * JUP, wasp12b: 1.9 * JUP, tres2b: 1.2 * JUP, kepler16b: .75 * JUP,
+  hole: 3, sgra: 12.5e6, m87: 19e9, cygx1: 60, ton618: 155e9, v404: 26.5, gaiabh1: 28.5, gwa: 105, gwb: 85 };
+for (const id in REAL) byId[id].R = REAL[id];
 for (const b of Object.values(byId)) trBody(b);
 for (const l of Object.values(MOONS)) for (const m of l) m[0] = tr(m[0]);
 export const PLANETS = BODIES.filter(b => b.el);

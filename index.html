@@ -36,7 +36,7 @@
     <button id="centre" class="ic" aria-label="Wyśrodkuj przede mną"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
     <button id="grid" class="ic" aria-label="Siatka grawitacji"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 6c7 0 8 14 10 14s3-14 10-14M7.4 10h9.200M9.300 15h5.400"/></svg></button>
     <details id="more"><summary class="ic" aria-label="Ustawienia"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></summary>
-      <div class="pop">
+      <div class="pop scroll">
         <label class="rng"><span>Przyciemnienie pokoju</span><input id="dim" type="range" min="0" max=".85" step="any"></label>
         <label class="sw"><span>Podpisy</span><input id="o-labels" type="checkbox"></label>
         <label class="sw"><span>Linie orbit</span><input id="o-orbits" type="checkbox"></label>
@@ -50,14 +50,16 @@
   <p id="track" role="status" hidden></p>
   <div id="ibar"><h2 id="iname"></h2><p id="ihint"></p><button id="done" class="main">Gotowe</button></div>
   <p id="toast" role="status" hidden></p>
+  <div id="scl" class="scl" hidden></div>
   <div class="dock">
     <div class="acts"><button id="act" class="fire" hidden>Działaj</button><button id="slow" hidden>Zwolnij</button><button id="back" hidden>Przywróć planety</button></div>
-    <section id="card" hidden>
+    <section id="card" class="scroll" hidden>
       <div class="hd"><h2 id="name"></h2><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <button id="look" class="main">Obejrzyj z każdej strony</button>
       <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
       <div id="own">
         <label class="rng" id="sizerow"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
+        <div id="sclc" class="scl" hidden></div>
         <label class="rng" id="distrow"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
         <div class="row"><button id="carry">Weź do ręki</button><button id="del">Usuń</button></div>
       </div>

@@ -79,7 +79,7 @@ function addGal(id) {
 
 /* ---------- tryby ---------- */
 function setMode(m) {
-  endInspect(); restore(true); select(null); mode = m; document.body.dataset.mode = m;
+  endInspect(); restore(true); select(null); $('#scl').hidden = true; mode = m; document.body.dataset.mode = m;
   document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   roomG.visible = m === 'room' || m === 'intro'; sysG.visible = m === 'system' || m === 'real'; galG.visible = m === 'galaxy'; if (galG.visible) { gal.build(); galG.scale.setScalar(1); centre(); } shared.uAmb.value = m === 'room' ? .13 : .16;
   simT = Date.now(); S.speed = m === 'real' ? 1 : 4; $('#info').open = m !== 'room';
@@ -107,7 +107,7 @@ function studioBg() { const room = S.bg === 'room' && mode !== 'intro' && mode !
 
 /* ---------- wybór i panel ---------- */
 function select(o) {
-  sel = o; carry = false; $('#info').open = !!o?.sys; if (o?.id) $('#more').open = false; ui();
+  sel = o; carry = false; $('#info').open = !!o; if (o?.id) $('#more').open = false; ui();
 }
 function ui() {
   const b = sel && byId[sel.id], own = sel && !sel.sys && !sel.main;
@@ -117,6 +117,7 @@ function ui() {
     $('#facts').replaceChildren(...b.facts.map(([k, v]) => { const d = document.createElement('div'), t = document.createElement('dt'), x = document.createElement('dd'); t.textContent = k; x.textContent = v; d.append(t, x); return d; }));
     $('#own').hidden = !own; $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
     if (own && !sel.gal) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
+    $('#scl').hidden = true; if (own && !sel.gal) showScale(sel); else $('#sclc').hidden = true;
   }
   $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Zapadnij Słońce', 'Sonne kollabieren lassen', 'Collapse the Sun') : T('Zapadnij gwiazdę', 'Stern kollabieren lassen', 'Collapse the star'); $('#undo').hidden = !(nova || cr.want > 0);
   $('#rip').hidden = !!nova || cr.want > 0;
@@ -131,8 +132,32 @@ function ui() {
 const nf = (x, d) => x.toLocaleString(LOC, { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
 const metres = m => m >= 1 ? nf(m, 1) + ' m' : nf(m * 100, 0) + ' cm';
 function sizes() { if (!sel || sel.sys) return; camera.getWorldPosition(cp); $('#sizev').textContent = metres(sel.r * 2); $('#distv').textContent = metres(cp.distanceTo(sel.g.position)); }
+// Porównanie wielkości: ze Słońcem, a gdy go nie ma w pokoju, z największym obiektem.
+const short = x => x >= 1e6 ? x.toLocaleString(LOC, { notation: 'compact', maximumFractionDigits: 0 }) : nf(x, x < 9.95 ? 1 : 0);
+const ratio = q => q >= 1 ? `${short(q)} : 1` : `1 : ${short(1 / q)}`;
+function compare(o) {
+  const others = objs.filter(x => x !== o && !x.hidden && byId[x.id].R), ref = others.find(x => x.id === 'sun') || others.sort((a, b) => b.r - a.r)[0];
+  if (!o || !byId[o.id].R || !ref) return null;
+  const [a, b] = byId[ref.id].R >= byId[o.id].R ? [ref, o] : [o, ref], big = Math.max(a.r, b.r), pic = document.createElement('div'), txt = document.createElement('div');
+  pic.className = 'pic';
+  for (const x of [a, b]) {
+    const i = document.createElement('i'), hole = x.k === 'hole'; i.style.width = i.style.height = Math.max(2, 34 * x.r / big) + 'px';
+    i.style.background = hole ? '#000' : byId[x.id].color; if (hole) i.style.boxShadow = '0 0 0 1.5px #ffb347'; pic.append(i);
+  }
+  const line = (tag, t) => { const e = document.createElement(tag); e.textContent = t; txt.append(e); };
+  line('b', byId[a.id].name + ' : ' + byId[b.id].name);
+  line('span', T('Tutaj', 'Hier', 'Here') + ' ' + ratio(a.r / b.r));
+  line('span', T('Naprawdę', 'In echt', 'In reality') + ' ' + ratio(byId[a.id].R / byId[b.id].R));
+  return [pic, txt];
+}
+let sclT; function showScale(o) {
+  const c = compare(o);
+  if (o === sel) { $('#sclc').hidden = !c; if (c) $('#sclc').replaceChildren(...c); return; }
+  $('#scl').hidden = !c; if (!c) return;
+  $('#scl').replaceChildren(...c); $('#toast').hidden = true; clearTimeout(sclT); sclT = setTimeout(() => $('#scl').hidden = true, 3000);
+}
 const SPEEDS = [[0, T('zatrzymany', 'angehalten', 'paused')], [1, T('na żywo', 'live', 'live')], [3600, T('1 godz. / s', '1 Std. / s', '1 hour / s')], [86400, T('1 dzień / s', '1 Tag / s', '1 day / s')], [604800, T('1 tydzień / s', '1 Woche / s', '1 week / s')], [2592000, T('1 miesiąc / s', '1 Monat / s', '1 month / s')], [31557600, T('1 rok / s', '1 Jahr / s', '1 year / s')]];
-let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
+let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent = t; e.hidden = false; $('#scl').hidden = true; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
 
 /* ---------- supernowa i pękający pokój ---------- */
 let nova = null; const cr = { grow: 0, open: 0, want: 0 };
@@ -434,7 +459,7 @@ function pick(e) {
 }
 function down(e) {
   if (mode === 'intro') return; if (insp) { ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } return; }
-  ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
+  ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; multi = ptr.size > 1;
   if (ptr.size === 1) {
     const o = pick(e); down.o = o;
     if (o && !tidal.running && (!o.sys || o.id === 'sun' || o.k === 'hole') && !carry && !(o.gal && gal.live && !o.main)) {
@@ -454,17 +479,27 @@ function move(e) {
   if (ptr.size === 2) {
     const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), k = d / (pinch || d); pinch = d;
     if (controls && !drag) return;
-    if (mode === 'room' && sel && !sel.sys) { sel.r = clamp(sel.r * k, .02, 1.5); $('#size').value = Math.log(sel.r); }
+    const q = sel || down.o; if (mode === 'room' && q && !q.sys) { q.r = clamp(q.r * k, .02, 1.5); if (q === sel) $('#size').value = Math.log(q.r); showScale(q); }
     else if (mode === 'galaxy') galG.scale.setScalar(clamp(galG.scale.x * k, .3, 4));
     else if (mode === 'system') { S.scale = clamp(S.scale * k, .3, 4); sysG.scale.setScalar(S.scale); ui(); }
   } else if (drag && moved > 6 && !(nova && drag.o === nova.o && !nova.fired)) {
     castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) { h.add(drag.off); if (drag.o.gal && !drag.o.main) { galG.worldToLocal(h); if (h.length() > 1.6) h.setLength(1.6); } drag.tgt.position.copy(h); if (cracks.visible && nova) burst.position.copy(drag.o.g.getWorldPosition(tmp)); }
   }
 }
+// Opis pokazuje dopiero podwójne kliknięcie; pojedyncze tylko zamyka otwartą kartę.
+let tap = null, multi = false, tapT;
+function tapped(e) {
+  if (carry || tidal.running || gal.running) return;
+  const o = down.o, twice = tap && e.timeStamp - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 36, hit = twice ? tap.o || o : o; clearTimeout(tapT);
+  if (twice) { tap = null; if (hit) { S.tapHint = 9; $('#toast').hidden = true; select(hit); } return; }
+  tap = { o, t: e.timeStamp, x: e.clientX, y: e.clientY };
+  if (sel && sel !== o) select(null);
+  else if (o && !sel && (S.tapHint || 0) < 3) tapT = setTimeout(() => { S.tapHint = (S.tapHint || 0) + 1; save(); toast(T('Kliknij dwa razy, żeby zobaczyć opis.', 'Doppelt tippen, um die Beschreibung zu sehen.', 'Double-tap to see the description.'), 3500); }, 420);
+}
 function up(e) {
   if (!ptr.delete(e.pointerId)) return; if (ptr.size) return;
   if (insp) { insp.vx = insp.fx || 0; insp.vy = insp.fy || 0; insp.fx = insp.fy = 0; return; }
-  if (moved < 9 && e.type === 'pointerup') { if (!carry && !tidal.running && !gal.running) select(down.o || null); } else if (drag && !drag.o.sys && sel !== drag.o) select(drag.o);
+  if (moved < 9 && e.type === 'pointerup' && !multi) tapped(e);
   drag = null; if (controls) controls.enabled = true; save();
 }
 for (const c of [$('#c3d'), $('#car')]) { c.addEventListener('pointerdown', down, true); }
@@ -489,13 +524,17 @@ function place(b) {
   if (objs.length > (b.pair ? 22 : 23)) return toast(T('To już 24 obiekty. Usuń któryś, żeby dodać następny.', 'Das sind schon 24 Objekte. Entfernen Sie eins, um ein neues hinzuzufügen.', 'That is already 24 objects. Remove one to add another.'));
   const d = b.k === 'planet' ? 1.3 : 1.9, p = ahead(controls ? camera.position.distanceTo(controls.target) * .8 : d); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
   if (b.pair) { select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); return toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.')); }
-  select(addObj(b.id, p)); save(); if (b.k === 'hole' && objs.length > 1) toast(T('Zamknij kartę i naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Schließen Sie die Karte und tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Close the card and tap “Go”. Several black holes will also circle each other until they merge.'));
+  select(null); addObj(b.id, p); save(); ui(); if (b.k === 'hole' && objs.length > 1) toast(T('Naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Tap “Go”. Several black holes will also circle each other until they merge.'));
 }
-function shelf(n) { $('#shelf').replaceChildren(...CATS[n][1].map(b => item(b, b.name, () => place(b)))); $('#shelf').scrollLeft = 0; [...$('#cats').children].forEach((c, i) => c.setAttribute('aria-pressed', i === n)); }
-$('#cats').append(...CATS.map(([name], n) => { const x = document.createElement('button'); x.textContent = name; x.onclick = () => { shelf(n); x.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }; return x; })); shelf(0);
+// Ponowne kliknięcie kategorii zwija półkę; na niskim ekranie (telefon poziomo) półka startuje zwinięta.
+const low = matchMedia('(max-height:520px)'); let cat = 0;
+function fold(v) { document.body.classList.toggle('shut', v); [...$('#cats').children].forEach((c, i) => { c.setAttribute('aria-pressed', !v && i === cat); c.setAttribute('aria-expanded', !v && i === cat); }); }
+low.addEventListener('change', () => fold(low.matches));
+function shelf(n) { cat = n; $('#shelf').replaceChildren(...CATS[n][1].map(b => item(b, b.name, () => place(b)))); $('#shelf').scrollLeft = 0; fold(false); }
+$('#cats').append(...CATS.map(([name], n) => { const x = document.createElement('button'); x.textContent = name; x.onclick = () => { if (n === cat && !document.body.classList.contains('shut')) return fold(true); shelf(n); x.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }; return x; })); shelf(0); fold(low.matches);
 $('#galadd').append(...GAL_ADD.map(([id, name]) => item(byId[id], name, () => addGal(id))));
 $('#modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m && m !== mode) setMode(m); };
-$('#size').oninput = e => { if (sel) { sel.r = Math.exp(+e.target.value); sizes(); } };
+$('#size').oninput = e => { if (sel) { sel.r = Math.exp(+e.target.value); sizes(); showScale(sel); } };
 $('#dist').oninput = e => { if (!sel || carry) return; camera.getWorldPosition(cp); const d = sel.g.position.clone().sub(cp).normalize(); sel.g.position.copy(cp).addScaledVector(d, Math.exp(+e.target.value)); if (sel.g.position.y < .05) sel.g.position.y = .05; };
 for (const i of document.querySelectorAll('input[type=range]')) { i.addEventListener('pointerdown', () => busy = true); i.addEventListener('change', () => { busy = false; save(); }); }
 $('#carry').onclick = () => { carry = !carry; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };

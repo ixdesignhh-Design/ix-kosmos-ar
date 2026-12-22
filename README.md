@@ -8,6 +8,8 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/bodies.js` planety, Słońce, czarna dziura (śledzenie promieni)
 - `js/tidal.js` symulacja rozrywania planet i księżyców (przycisk Działaj)
 - `js/effects.js` pęknięcia, iskry, tło podglądu
+- `js/pose.js` stabilizator AR: gdy silnik zgubi pokój, obraz trzyma żyroskop
+- `js/planets.glsl.js` animacje powierzchni i pogody planet
 - `js/ar.js` połączenie z silnikiem 8th Wall
 - `js/data.js` dane i pozycje planet (elementy orbitalne JPL)
 

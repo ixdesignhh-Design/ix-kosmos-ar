@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { NOISE, COSMOS } from './glsl.js';
-import { tex, shared } from './bodies.js';
+import { tex, shared, screen } from './bodies.js';
 
 const OVER = { depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 export const W = 2.7, H = 2.7; // połowa szerokości pokoju, wysokość [m]
@@ -134,4 +134,17 @@ export function flash() {
     vertexShader: 'varying vec2 v;void main(){v=position.xy;vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.);c.xy+=v*2.6;gl_Position=projectionMatrix*c;}',
     fragmentShader: 'varying vec2 v;uniform float uI;void main(){float r=length(v);float a=clamp((exp(-r*7.)*1.4+exp(-r*2.6)*.6)*uI,0.,1.)*smoothstep(1.,.6,r);gl_FragColor=vec4(mix(vec3(1.,.62,.25),vec3(1.,.97,.9),a)*a,a);}' }));
   m.frustumCulled = false; m.visible = false; m.renderOrder = 6; return m;
+}
+
+/* Fala grawitacyjna po zderzeniu: pierścień, który marszczy cały obraz */
+export function ripple() {
+  const u = { ...{ uBg: screen.uBg, uRes: screen.uRes }, uP: { value: 0 }, uC: { value: new THREE.Vector3() } };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: u, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `uniform sampler2D uBg;uniform vec2 uRes;uniform vec3 uC;uniform float uP;
+    void main(){vec2 uv=gl_FragCoord.xy/uRes,a=vec2(uRes.x/uRes.y,1.),d=(uv-uC.xy)*a;float r=length(d),amp=(1.-uP)*(1.-uP);float R=uP*1.9;
+     float w=0.;for(int i=0;i<3;i++){float x=(r-R+float(i)*.16)/.05;w+=exp(-x*x)*(1.-float(i)*.3);}w*=amp;if(w<.004)discard;
+     vec2 o=normalize(d+1e-5)/a*w*.05;vec3 c;c.r=texture2D(uBg,uv-o*1.25).r;c.g=texture2D(uBg,uv-o).g;c.b=texture2D(uBg,uv-o*.75).b;gl_FragColor=vec4(c*(1.+w*.22),1.);}` }));
+  m.frustumCulled = false; m.visible = false; m.renderOrder = 8; m.userData.u = u; const v = new THREE.Vector3();
+  m.userData.at = new THREE.Vector3(); m.onBeforeRender = (r, s, c) => { v.copy(m.userData.at).project(c); u.uC.value.set(v.x * .5 + .5, v.y * .5 + .5, 0); if (screen.uBg.value) r.copyFramebufferToTexture(screen.uBg.value); };
+  return m;
 }

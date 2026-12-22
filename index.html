@@ -43,16 +43,19 @@
         <button id="clear">Usuń wszystkie obiekty</button>
       </div></details>
   </div>
+  <p id="track" role="status" hidden></p>
+  <div id="ibar"><h2 id="iname"></h2><p id="ihint"></p><button id="done" class="main">Gotowe</button></div>
   <p id="toast" role="status" hidden></p>
   <div class="dock">
     <div class="acts"><button id="act" class="fire" hidden>Działaj</button><button id="slow" hidden>Zwolnij</button><button id="back" hidden>Przywróć planety</button></div>
     <section id="card" hidden>
       <div class="hd"><h2 id="name"></h2><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <button id="look" class="main">Obejrzyj z każdej strony</button>
       <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
       <div id="own">
         <label class="rng"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
         <label class="rng"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
-        <div class="row"><button id="carry" class="main">Weź do ręki</button><button id="del">Usuń</button></div>
+        <div class="row"><button id="carry">Weź do ręki</button><button id="del">Usuń</button></div>
       </div>
       <button id="nova" class="fire">Zapadnij Słońce</button>
     </section>

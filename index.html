@@ -27,7 +27,7 @@
 <div id="app">
   <div class="top">
     <button id="exit" class="ic" aria-label="Wyjdź"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <nav id="modes"><button data-m="room">Mój pokój</button><button data-m="system">Układ</button><button data-m="real">Odległości</button></nav>
+    <nav id="modes"><button data-m="room">Pokój</button><button data-m="system">Układ</button><button data-m="real">Odległości</button><button data-m="galaxy">Galaktyka</button></nav>
     <button id="shot" class="ic" aria-label="Zrób zdjęcie"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
   </div>
   <div class="side">
@@ -57,13 +57,15 @@
       <button id="look" class="main">Obejrzyj z każdej strony</button>
       <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
       <div id="own">
-        <label class="rng"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
-        <label class="rng"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
+        <label class="rng" id="sizerow"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
+        <label class="rng" id="distrow"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
         <div class="row"><button id="carry">Weź do ręki</button><button id="del">Usuń</button></div>
       </div>
       <button id="nova" class="fire">Zapadnij Słońce</button>
     </section>
+    <section class="only-room scroll" id="cats" aria-label="Kategorie"></section>
     <section class="only-room scroll" id="shelf" aria-label="Dodaj obiekt"></section>
+    <section class="only-gal panel"><p id="galnote">Droga Mleczna, ok. 100 000 lat świetlnych średnicy. Dodaj coś, przeciągnij i zderz:</p><div class="scroll" id="galadd"></div></section>
     <section class="only-sys panel">
       <div class="only-real">
         <div class="seg" id="aus"><button data-au="0.1">Pokój<small>Neptun 3 m</small></button><button data-au="1">Ogród<small>Neptun 30 m</small></button><button data-au="10">Ulica<small>Neptun 300 m</small></button></div>
@@ -79,7 +81,7 @@
   <div class="ah"><img src="ix-logo.png" alt="IX" width="72" height="72"><div><h2 id="abt">IX AI Software</h2><p>Autor aplikacji Kosmos w pokoju</p></div></div>
   <p>Planety, Słońce i czarne dziury w Twoim pokoju, w przeglądarce telefonu i tabletu. Bez instalowania. Obraz z aparatu jest przetwarzany na urządzeniu i nigdzie nie jest wysyłany.</p>
   <h3>Co jest prawdziwe</h3>
-  <p>Dane planet, ich dzisiejsze położenie i sposób, w jaki czarna dziura zagina światło. W pokoju rozmiary i masy są umowne, a czas przyspieszony, żeby działanie grawitacji było widać.</p>
+  <p>Dane planet, ich dzisiejsze położenie i sposób, w jaki czarna dziura zagina światło. W pokoju i w Galaktyce rozmiary i masy są umowne, a czas przyspieszony, żeby działanie grawitacji było widać. Powierzchni planet pozasłonecznych nikt jeszcze nie widział, więc ich wygląd to wizja artystyczna. Mgławice są uproszczonymi modelami.</p>
   <h3>Wykorzystane materiały</h3>
   <p>Tekstury: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (CC BY 4.0). Grafika 3D: three.js (MIT). Font: Jost (OFL). <span id="arlic2">AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE" target="_blank" rel="noopener">licencja</a>.</span></p>
   <p class="cp">© 2026 IX AI Software</p>

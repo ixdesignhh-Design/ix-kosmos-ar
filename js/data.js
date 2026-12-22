@@ -1,5 +1,6 @@
 // Dane ciał niebieskich. R = promień [km], el = elementy orbitalne J2000 (JPL):
 // a [AU], e, i, L, peryhelium, węzeł [°], przyrost L [°/stulecie].
+import { STARS, EXO, HOLES, HIDDEN, NEBULAE, CONST } from './catalog.js';
 export const AU_KM = 149597870.7;
 export const BODIES = [
   { id:'sun', name:'Słońce', R:695700, r:.24, tilt:7.25, spin:.10, tex:'sun', color:'#ffb12e',
@@ -53,7 +54,10 @@ export const MOONS = {
   uranus: [['Tytania', .09, 2.4, .4, [1, .95, .92]], ['Oberon', .085, 2.9, .28, [.92, .82, .78]]],
   neptune: [['Tryton', .14, 2.2, -.4, [1.2, 1.08, 1.05]]],
 };
-export const byId = Object.fromEntries(BODIES.map(b => [b.id, b]));
+for (const b of BODIES) b.k = b.id === 'sun' ? 'star' : b.id === 'hole' ? 'hole' : 'planet';
+Object.assign(BODIES[0], { m: 1 });
+export const CATS = [['Układ', BODIES.filter(b => b.id !== 'hole')], ['Gwiazdy', STARS], ['Egzoplanety', EXO], ['Czarne dziury', [...HOLES, BODIES.find(b => b.id === 'hole')]], ['Mgławice', NEBULAE], ['Gwiazdozbiory', CONST]];
+export const byId = Object.fromEntries([...BODIES, ...STARS, ...EXO, ...HOLES, ...HIDDEN, ...NEBULAE, ...CONST].map(b => [b.id, b]));
 export const PLANETS = BODIES.filter(b => b.el);
 
 const D = Math.PI / 180;

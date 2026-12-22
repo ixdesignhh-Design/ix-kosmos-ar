@@ -2,8 +2,9 @@
 // w polu czarnej dziury (potencjał Paczyńskiego-Wiity, który naśladuje horyzont zdarzeń).
 import * as THREE from 'three';
 import { tex, shared, SPHERE } from './bodies.js';
-import { FLOW, KINDS } from './planets.glsl.js';
+import { FLOW, kindOf } from './planets.glsl.js';
 import { NOISE } from './glsl.js';
+import { byId } from './data.js';
 
 const V3 = THREE.Vector3, NS = 64, MAXD = 9000;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -65,7 +66,7 @@ void main(){vUv=uv;vL=position;vec3 d=uQ*position;float c=dot(d,uE),t=pow(max(c,
 const GAS_FS = `varying vec2 vUv;varying vec3 vL,vN,vW;varying float vTip;uniform sampler2D uMap;uniform vec3 uSun,uCol;uniform float uT,uStress,uEat,uEmis;${NOISE}${FLOW}
 void main(){vec3 P=normalize(vL),g;vec3 m=surface(uMap,vUv+vec2(0.,(vn(P*5.+uT*.4)-.5)*.05*uStress),P,uT*(1.+uStress*1.5),g);
  float nl=max(dot(normalize(vN),normalize(uSun-vW)),0.);vec3 c=pow(pow(m,vec3(2.2))*(nl*1.35+.16),vec3(.4545));
- if(uEmis>.5){c=m*vec3(1.3,1.1,.7)+vec3(.25,.08,0.);}
+ if(uEmis>.5){c=uEmis>1.5?uCol*(.5+1.1*dot(m,vec3(.5,.35,.15))):m*vec3(1.3,1.1,.7)+vec3(.25,.08,0.);}
  float n=fbm(P*4.+vec3(uT*.5,-uT*.3,0.));
  c+=g;c=mix(c,uCol*(.75+n*.9),clamp(vTip*1.3+uEat*.55*smoothstep(.35,.7,n),0.,1.)*.8);
  c+=vec3(1.,.45,.1)*uStress*uStress*pow(1.-max(dot(normalize(vN),normalize(cameraPosition-vW)),0.),2.)*.5;
@@ -107,6 +108,11 @@ const STYLE = {
   sun: { gas: 1, col: [1, .62, .16], puff: .6, mix: [[1, .75, .25], [1, .95, .7]] },
 };
 
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+function styleOf(id) { // gwiazdy i egzoplanety dostają styl z katalogu
+  return STYLE[id] ??= (b => b.k === 'star' ? { gas: 1, col: b.c[1], puff: .6, mix: [b.c[1], b.c[2]] } : b.gas ? { gas: 1, col: hex(b.color), puff: .5 } : { mix: [hex(b.color), [.9, .95, 1]], puff: .3 })(byId[id]);
+}
+
 export class Tidal {
   constructor(scene) {
     this.scene = scene; this.bodies = []; this.holes = []; this.events = []; this.dust = dustMesh(); scene.add(...this.dust.meshes); this.n = 0; this.reset();
@@ -121,7 +127,7 @@ export class Tidal {
     this.holes = holes.slice(0, 6).map(h => ({ ...h, vel: new V3(), feed: 0, alive: true, ...this.mass(h.R, h.planet) }));
     this.launch();
     const big = items.reduce((a, i) => a + (i.moon ? .25 : 1), 0), per = Math.min(2200, MAXD / Math.max(big, 1));
-    for (const it of items) this.add(it, Math.floor(per * (it.moon ? .25 : STYLE[it.id].gas ? 1 : .8)));
+    for (const it of items) this.add(it, Math.floor(per * (it.moon ? .25 : styleOf(it.id).gas ? 1 : .8)));
     this.total = this.n + this.bodies.filter(b => !b.gas).length * NS; this.dust.g.instanceCount = this.n; this.dust.g.attributes.aK.needsUpdate = true; this.dust.meshes.forEach(m => m.visible = this.n > 0);
   }
   // dołącz kolejne ciało do trwającej symulacji (planeta rozrywana przez planetę)
@@ -168,12 +174,12 @@ export class Tidal {
   }
 
   add(it, nd) {
-    const pos = it.node.getWorldPosition(new V3()), q = it.node.getWorldQuaternion(new THREE.Quaternion()), sty = STYLE[it.id], gas = !!sty.gas;
+    const pos = it.node.getWorldPosition(new V3()), q = it.node.getWorldQuaternion(new THREE.Quaternion()), sty = styleOf(it.id), gas = !!sty.gas;
     const b = { it, sty, gas, pos, q, vel: new V3(), r: it.r, stress: 0, eat: 0, rel: null, stage: 0, sp: [], sv: [], ss: new Float32Array(NS).fill(1), sf: new Float32Array(NS), sth: new Float32Array(NS), axis: new V3(0, 1, 0).applyQuaternion(q), left: 1, k: 0 };
     const sunU = it.sunU || { value: new V3(-3, 4, 4) }, tint = it.tint || [1, 1, 1];
     if (gas) {
-      b.u = { uMap: { value: tex(it.tex) }, uSun: sunU, uCol: { value: new THREE.Color(...sty.col) }, uT: shared.uT, uStress: { value: 0 }, uEat: { value: 0 }, uTip: { value: 0 }, uEmis: { value: it.id === 'sun' ? 1 : 0 }, uQ: { value: new THREE.Matrix3() }, uSt: { value: new THREE.Matrix3() }, uE: { value: new V3(0, 1, 0) }, uV: { value: new V3() }, uRad: { value: b.r } };
-      b.mesh = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ defines: { KIND: KINDS[it.id] || 0, SPOT: 'vec2(.367,.388)' }, uniforms: b.u, vertexShader: GAS_VS, fragmentShader: GAS_FS }));
+      b.u = { uMap: { value: tex(it.tex) }, uSun: sunU, uCol: { value: new THREE.Color(...sty.col) }, uT: shared.uT, uStress: { value: 0 }, uEat: { value: 0 }, uTip: { value: 0 }, uEmis: { value: it.id === 'sun' ? 1 : byId[it.id].k === 'star' ? 2 : 0 }, uQ: { value: new THREE.Matrix3() }, uSt: { value: new THREE.Matrix3() }, uE: { value: new V3(0, 1, 0) }, uV: { value: new V3() }, uRad: { value: b.r } };
+      b.mesh = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ defines: { KIND: kindOf(it.id) > 9 ? 0 : kindOf(it.id), SPOT: 'vec2(.367,.388)' }, uniforms: b.u, vertexShader: GAS_VS, fragmentShader: GAS_FS }));
     } else {
       for (let i = 0; i < NS; i++) { b.sp.push(new V3()); b.sv.push(new V3()); b.sth[i] = Math.random(); }
       b.u = { uP: { value: Array.from({ length: NS }, () => new THREE.Vector4()) }, uF: { value: b.sf }, uQ: { value: new THREE.Matrix3() }, uSt: { value: new THREE.Matrix3() }, uHole: { value: new V3() }, uHR: { value: .17 }, uRad: { value: b.r },

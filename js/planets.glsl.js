@@ -1,6 +1,11 @@
+import { byId } from './data.js';
 // Animacje powierzchni. KIND: 1 Jowisz, 2 Saturn, 3 Uran, 4 Neptun, 5 Wenus, 6 Mars, 7 Merkury, 8 Ziemia, 9 Księżyc
 export const KINDS = { jupiter: 1, saturn: 2, uranus: 3, neptune: 4, venus: 5, mars: 6, mercury: 7, earth: 8, moon: 9 };
+export const kindOf = id => byId[id]?.surf ?? KINDS[id] ?? 9;
 export const FLOW = /* glsl */`
+#ifndef SEED
+#define SEED 0.
+#endif
 vec2 vG;
 vec3 tx(sampler2D m,vec2 u){return textureGrad(m,vec2(fract(u.x),u.y),dFdx(vG),dFdy(vG)).rgb;}
 // Pasy wieją z różną prędkością; dwie przenikające się fazy, żeby obraz się nie rozciągał
@@ -21,7 +26,7 @@ vec3 surface(sampler2D m,vec2 u,vec3 P,float t,out vec3 glow){
  #elif KIND==2
   // powolne pasy i sześciokąt na biegunie
   raw=bands(m,u,P,t,.05,30.,.006);float pl=acos(clamp(P.y,-1.,1.))/3.14159,hx=.062+.005*cos(6.*(lon+t*.12));
-  raw*=1.-.35*smoothstep(.01,.0,abs(pl-hx));raw*=.94+.12*vn(vec3(P.y*60.,t*.1,0.));
+  raw*=1.-.35*smoothstep(.01,.0,abs(pl-hx))*step(SEED,.5);raw*=.94+.12*vn(vec3(P.y*60.,t*.1,0.));
  #elif KIND==3
   // mgła metanowa, jasny biegun, rzadkie chmury
   raw=tx(m,u)*(.95+.1*vn(vec3(P.y*14.,P.x*2.+t*.08,P.z*2.)));raw=mix(raw,vec3(.92,1.,1.),smoothstep(.5,1.,P.y)*(.3+.1*sin(t*.5)));
@@ -41,6 +46,12 @@ vec3 surface(sampler2D m,vec2 u,vec3 P,float t,out vec3 glow){
   // wędrująca burza pyłowa
   float a0=t*.07;vec3 sc=normalize(vec3(cos(a0),-.25+.2*sin(t*.05),sin(a0)));float du=fbm(P*5.+vec3(t*.25,0.,-t*.15)),st=smoothstep(.75,.15,distance(P,sc)+(.5-du)*.9);
   raw=mix(tx(m,u),vec3(.86,.6,.38)*(.75+du*.6),st*.85);raw=mix(raw,vec3(.88,.66,.5),smoothstep(.5,.75,fbm(P*3.+t*.04))*.22);
+ #elif KIND==10
+  // obce lądy pod warstwą dryfujących chmur
+  float cd=fbm(P*(2.+fract(SEED*.37)*1.2)+SEED*3.1+vec3(t*.03,fbm(P*4.+t*.02)*1.6,-t*.02));raw=mix(tx(m,u),vec3(.93,.95,.97),smoothstep(.5,.68,cd)*.82);
+ #elif KIND==11
+  // ocean lawy świeci własnym światłem
+  raw=tx(m,u);float lv=smoothstep(.35,.9,raw.r);glow=raw*lv*(.65+.7*vn(P*7.+vec3(0.,t*.35,t*.2)));
  #else
   raw=tx(m,u);
  #endif

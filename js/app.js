@@ -4,13 +4,14 @@ import { BODIES, PLANETS, byId, helio, AU_KM } from './data.js';
 import { makeBody, floorGlow, shared, screen } from './bodies.js';
 import { dimmer, bakeCracks, shell, studioRoom, studioSky, sparks, flash, ripple, H } from './effects.js';
 import { Tidal } from './tidal.js';
+import { Gravity } from './gravity.js';
 import { arPossible, isMobile, loadEngine, askMotion, startAR } from './ar.js';
 
 const $ = s => document.querySelector(s), V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const S = Object.assign({ dim: .35, labels: true, orbits: true, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
+const S = Object.assign({ dim: .35, labels: true, orbits: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
 function load(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
-function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ o: objs.filter(o => !o.temp).map(o => ({ id: o.id, p: (o.back?.p || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
+function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ o: objs.filter(o => !o.temp).map(o => ({ id: o.id, p: (o.back?.p || o.home || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
 
 /* ---------- scena ---------- */
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .02, 3000);
@@ -18,7 +19,8 @@ const roomG = new THREE.Group(), sysG = new THREE.Group(), sysIn = new THREE.Gro
 const dim = dimmer(), cracks = shell(), bgRoom = studioRoom(), bgSky = studioSky(), burst = sparks(), boom = flash();
 scene.add(dim, cracks, bgRoom, bgSky, burst, boom);
 const wave = ripple(), bang = flash(); scene.add(wave, bang);
-const tidal = new Tidal(scene); let gone = [], slowmo = 1;
+const tidalG = new THREE.Group(); scene.add(tidalG);
+const tidal = new Tidal(tidalG); let gone = [], slowmo = 1;
 let renderer, controls, ar = null, live = false, mode = 'intro', sel = null, carry = false, simT = Date.now(), clock = 0, last = 0, wantShot = false;
 
 /* ---------- własna aranżacja ---------- */
@@ -30,7 +32,8 @@ function addObj(id, p, r) {
   if (id === 'sun') { o.glow = floorGlow(); roomG.add(o.glow); }
   return o;
 }
-function removeObj(o) { if (tHoles.includes(o)) endTidal(); gone = gone.filter(x => x !== o); roomG.remove(o.g); if (o.glow) roomG.remove(o.glow); objs.splice(objs.indexOf(o), 1); if (sel === o) select(null); }
+const grav = new Gravity(roomG, objs, t => toast(t, 7000)); grav.changed = () => ui(); grav.boom = () => rumble();
+function removeObj(o) { grav.forget(o); if (tHoles.includes(o)) endTidal(); gone = gone.filter(x => x !== o); roomG.remove(o.g); if (o.glow) roomG.remove(o.glow); objs.splice(objs.indexOf(o), 1); if (sel === o) select(null); }
 const fwd = new V3(), cp = new V3();
 function ahead(d, flat) { camera.getWorldPosition(cp); camera.getWorldDirection(fwd); if (flat) { fwd.y = 0; fwd.normalize(); } return cp.clone().addScaledVector(fwd, d); }
 
@@ -105,7 +108,7 @@ function ui() {
   }
   $('#nova').hidden = !(sel?.id === 'sun') || !!nova; $('#undo').hidden = !(nova || cr.want > 0);
   $('#rip').hidden = !!nova || cr.want > 0;
-  const run = tidal.running; $('#act').hidden = !!sel || run || !canAct(); $('#slow').hidden = !run; $('#slow').textContent = slowmo < 1 ? 'Normalne tempo' : 'Zwolnij'; $('#back').hidden = !tHoles.length || !!sel; $('#back').textContent = gone.length ? 'Przywróć planety' : 'Cofnij';
+  const run = tidal.running; $('#act').hidden = !!sel || run || !(canAct() || canFree()); $('#act').textContent = grav.free ? 'Zatrzymaj' : 'Działaj'; $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? 'Normalne tempo' : 'Zwolnij'; $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? 'Przywróć planety' : 'Cofnij';
   $('#speedv').textContent = SPEEDS[S.speed][1]; $('#speed').value = S.speed;
   $('#scale').value = Math.log(S.scale); $('#scalev').textContent = `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`;
   document.querySelectorAll('#aus button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.au === S.au));
@@ -140,23 +143,27 @@ const holesNow = () => mode === 'system' ? (nova?.rdy ? [sys.hole] : []) : mode 
 function victims() { return !holesNow().length ? [] : mode === 'system' ? Object.values(sys).filter(o => byId[o.id].el && !o.hidden) : objs.filter(o => o.id !== 'hole' && !o.hidden); }
 const canAct = () => { const h = holesNow().length; return h > 1 || (h && victims().length); };
 let tHoles = [];
+const canFree = () => mode === 'room' && !nova && !tidal.running && !objs.some(o => o.id === 'hole') && objs.filter(o => !o.hidden).length > 1;
 function startTidal() {
-  if (tidal.running || !canAct()) return; select(null); const v = victims(); scene.updateMatrixWorld(true); const items = [];
+  if (grav.free) { grav.free = false; return ui(); }
+  if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(); toast('Planety krążą teraz według praw grawitacji. Złap którąś i przesuń, a zmienisz tory pozostałych.'); return ui(); }
+  if (tidal.running || !canAct()) return; grav.free = false; select(null); const v = victims(); scene.updateMatrixWorld(true); const items = [];
   for (const o of v) {
     const ud = o.g.userData, b = byId[o.id], it = { id: o.id, node: ud.ball, r: ud.ball.getWorldScale(new V3()).x, tex: b.tex, ring: b.ring, sunU: { value: o.sunU ? o.sunU.value.clone() : new V3(-3, 4.5, 4) } }; items.push(it);
     if (o.id === 'mercury') it.tint = [1.55, 1.45, 1.35];
-    if (ud.moons?.visible) for (const m of ud.list) items.push({ id: 'moon', node: m.g.userData.ball, r: m.g.userData.ball.getWorldScale(new V3()).x, tex: 'moon', tint: m.tint, moon: true, parent: it, sunU: it.sunU });
+    if (ud.moons?.visible) for (const m of ud.list) if (!m.dyn?.gone) items.push({ id: 'moon', node: m.g.userData.ball, r: m.g.userData.ball.getWorldScale(new V3()).x, tex: 'moon', tint: m.tint, moon: true, parent: it, sunU: it.sunU });
   }
   tHoles = [...new Set([...tHoles, ...holesNow()])]; for (const o of holesNow()) o.back ??= { p: o.g.position.clone(), r: o.r };
   tidal.start(items, holesNow().map(o => { const R = o.g.getWorldScale(new V3()).x; return { o, R, pos: o.g.getWorldPosition(new V3()), n: new V3(0, 1, 0).transformDirection(o.g.userData.axis.matrixWorld) }; }));
   for (const o of v) { o.hidden = true; o.g.visible = false; gone.push(o); } rumble(); ui();
 }
 function endTidal() {
+  grav.reset();
   tidal.reset(); slowmo = 1; wave.visible = bang.visible = false;
   for (const o of tHoles) { const u = o.g.userData; u.feed.value = 0; u.out.value = 9.4; if (o.back) { if (!o.sys) { o.g.position.copy(o.back.p); o.r = o.back.r; } delete o.back; } o.grown = null; o.hidden = false; o.g.visible = !o.sys || !!nova; } tHoles = [];
   for (const o of gone) { o.hidden = false; o.g.visible = true; o.s = 0; } gone = []; wasRun = false; ui();
 }
-let wasRun = false;
+let wasRun = false, wasDirty = false;
 function tickTidal(dt) {
   tidal.update(dt * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y);
   for (const e of tidal.events.splice(0)) { // zderzenie czarnych dziur
@@ -184,7 +191,7 @@ function rumble() {
   } catch {}
 }
 function restore(now) {
-  if (tHoles.length) endTidal();
+  if (tHoles.length || grav.dirty) endTidal();
   if (nova) {
     const { o, hole } = nova; o.hidden = false; o.g.visible = true;
     if (hole.sys) hole.g.visible = false; else removeObj(hole);
@@ -282,13 +289,13 @@ function tick(now) {
     const d = new Date(simT); $('#date').textContent = d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
   } else sysGlow.visible = false;
   tidalVis(!insp);
-  if (insp) tickInspect(dt); else { tickNova(dt); tickTidal(dt); }
+  if (insp) tickInspect(dt); else { tickNova(dt); tickTidal(dt); if (mode === 'room') { grav.tick(Math.min(dt, .05) * slowmo, clock, drag && moved > 6 ? drag.o : carry ? sel : null, tidal.running || !!nova); grav.crash.update(Math.min(dt, .05) * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y); const dy = grav.dirty; if (dy !== wasDirty) { wasDirty = dy; ui(); } } }
   dim.material.uniforms.uA.value = insp ? .62 : ar ? S.dim + (nova ? .15 * smooth(0, 3, nova.t) : 0) : S.bg === 'room' ? S.dim : 0;
   if (sel && !sel.sys && !busy) sizes();
   labels();
 }
 const box = new V3(); let tv0 = true;
-function tidalVis(on) { if (on === tv0) return; tv0 = on; cracks.visible = on && cr.grow > 0; if (!on) burst.visible = boom.visible = false; }
+function tidalVis(on) { if (on === tv0) return; tv0 = on; tidalG.visible = on; cracks.visible = on && cr.grow > 0; if (!on) burst.visible = boom.visible = false; }
 function labels() {
   const W = innerWidth, Hh = innerHeight, list = [];
   if (S.labels && mode !== 'intro' && !insp) for (const o of active()) {
@@ -384,8 +391,8 @@ function trackHint(r) {
 }
 function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); for (const o of s.o || []) if (byId[o.id] && !(o.id === 'hole' && !o.r)) addObj(o.id, new V3(...o.p), o.r); }
 function starter() {
-  const p = (x, y, z) => { const v = ahead(2, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
-  addObj('sun', p(-.24, 1.42, .3)); addObj('earth', p(.2, 1.12, -.35)); addObj('saturn', p(.5, 1.72, .7)); save();
+  const p = (x, y, z) => { const v = ahead(2.15, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
+  addObj('sun', p(-.3, 1.5, .75)); addObj('earth', p(.2, 1.12, -.35)); addObj('saturn', p(.5, 1.72, .7)); save();
 }
 
 /* ---------- dotyk ---------- */
@@ -469,6 +476,8 @@ $('#shot').onclick = () => wantShot = true;
 $('#exit').onclick = () => location.reload();
 $('#clear').onclick = () => { restore(true); objs.slice().forEach(removeObj); $('#more').open = false; save(); };
 $('#dim').value = S.dim; $('#dim').oninput = e => { S.dim = +e.target.value; save(); };
+$('#o-forces').checked = grav.on = S.forces; $('#o-forces').onchange = e => { S.forces = grav.on = e.target.checked; if (!S.forces) grav.reset(); ui(); save(); };
+const gridUi = () => { grav.grid.visible = S.grid; $('#grid').setAttribute('aria-pressed', S.grid); }; $('#grid').onclick = () => { S.grid = !S.grid; gridUi(); save(); }; gridUi();
 for (const k of ['labels', 'orbits', 'sound']) { const c = $('#o-' + k); c.checked = S[k]; c.onchange = () => { S[k] = c.checked; save(); }; }
 $('#o-bg').checked = S.bg === 'sky'; $('#o-bg').onchange = e => { S.bg = e.target.checked ? 'sky' : 'room'; studioBg(); save(); };
 $('#go').onclick = goAR;
@@ -479,6 +488,14 @@ if (window.top !== window) $('#shot').hidden = $('#arlic').hidden = true;
 if (!arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); $('#err').textContent = window.top !== window ? 'To okno pozwala tylko na podgląd 3D. AR działa po otwarciu aplikacji pod jej własnym adresem.' : 'Ta przeglądarka nie daje dostępu do aparatu. Otwórz stronę przez https w Safari albo Chrome.'; }
 else if (isMobile()) loadEngine().catch(() => {});
 else $('#err').textContent = 'AR otwórz na telefonie lub tablecie. Tutaj obejrzysz podgląd 3D.';
+for (const b of document.querySelectorAll('.about')) b.onclick = () => { $('#more').open = false; $('#about').showModal(); };
+$('#about').onclick = e => { if (e.target === $('#about')) $('#about').close(); };
+if (window.top !== window) $('#arlic2').hidden = true;
+{ // ekran startowy znika, gdy tekstury są wczytane; najpóźniej po 7 s
+  const t0 = performance.now(), m = THREE.DefaultLoadingManager; let done = false;
+  const end = () => { if (done) return; done = true; $('#bar').style.transform = 'none'; setTimeout(() => { const s = $('#splash'); s.classList.add('off'); setTimeout(() => s.remove(), 700); }, Math.max(150, 1700 - (performance.now() - t0))); };
+  m.onProgress = (u, n, all) => { if (!done) $('#bar').style.transform = `scaleX(${n / all})`; }; m.onLoad = end; setTimeout(end, 7000);
+}
 studio(); setMode('intro');
 { const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
-window.kosmos = { S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
+window.kosmos = { S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };

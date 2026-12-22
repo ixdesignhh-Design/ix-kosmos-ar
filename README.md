@@ -7,6 +7,7 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/app.js` tryby, dotyk, interfejs, sekwencja zapadania się Słońca
 - `js/bodies.js` planety, Słońce, czarna dziura (śledzenie promieni)
 - `js/tidal.js` symulacja rozrywania planet i księżyców (przycisk Działaj)
+- `js/gravity.js` siły między planetami: ucieczka księżyców, pływy, żar Słońca, zderzenia, siatka grawitacji
 - `js/effects.js` pęknięcia, iskry, tło podglądu
 - `js/pose.js` stabilizator AR: gdy silnik zgubi pokój, obraz trzyma żyroskop
 - `js/planets.glsl.js` animacje powierzchni i pogody planet

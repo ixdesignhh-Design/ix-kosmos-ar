@@ -57,9 +57,10 @@ void main(){vec3 u=normalize(vU);vec2 a=vec2(atan(u.z,-u.x)*.15915494,asin(clamp
  gl_FragColor=vec4(c,1.);}`;
 
 /* Gazowy olbrzym nie pęka: rozciąga się w kroplę, wiruje i spływa strumieniem do dziury */
-const GAS_VS = `uniform mat3 uQ,uSt;uniform vec3 uE;uniform float uRad,uTip,uT;varying vec2 vUv;varying vec3 vL,vN,vW;varying float vTip;
+const GAS_VS = `uniform mat3 uQ,uSt;uniform vec3 uE,uV;uniform float uRad,uTip,uT;varying vec2 vUv;varying vec3 vL,vN,vW;varying float vTip;
 void main(){vUv=uv;vL=position;vec3 d=uQ*position;float c=dot(d,uE),t=pow(max(c,0.),4.)*uTip;
  vec3 side=d-uE*c;vec3 p=uSt*d+uE*t*1.7-side*t*.35;p+=d*.03*uTip*sin(c*9.-uT*5.);vTip=t;
+ float al=dot(p,uE);p-=(p-uE*al)*clamp(abs(al)-.75,0.,1.)*.45*min(uTip,1.);p+=uV*al*abs(al)*.42*uTip;
  vN=normalize(mix(d,normalize(side+uE*.25),clamp(t,0.,.8)));vec4 w=vec4(modelMatrix[3].xyz+p*uRad,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 const GAS_FS = `varying vec2 vUv;varying vec3 vL,vN,vW;varying float vTip;uniform sampler2D uMap;uniform vec3 uSun,uCol;uniform float uT,uStress,uEat,uEmis;${NOISE}${FLOW}
 void main(){vec3 P=normalize(vL),g;vec3 m=surface(uMap,vUv+vec2(0.,(vn(P*5.+uT*.4)-.5)*.05*uStress),P,uT*(1.+uStress*1.5),g);
@@ -117,19 +118,27 @@ export class Tidal {
   /* items: {node, r, id, tex, tint, ring, moon, parent, sunU}; holes: [{pos, R, n, o}] */
   start(items, holes) {
     for (const b of this.bodies) this.drop(b); this.bodies = []; this.n = 0; this.own = []; this.events = []; this.t = this.eaten = this.idle = 0; this.running = true;
-    this.holes = holes.slice(0, 6).map(h => ({ ...h, vel: new V3(), feed: 0, alive: true, ...this.mass(h.R) }));
+    this.holes = holes.slice(0, 6).map(h => ({ ...h, vel: new V3(), feed: 0, alive: true, ...this.mass(h.R, h.planet) }));
     this.launch();
     const big = items.reduce((a, i) => a + (i.moon ? .25 : 1), 0), per = Math.min(2200, MAXD / Math.max(big, 1));
     for (const it of items) this.add(it, Math.floor(per * (it.moon ? .25 : STYLE[it.id].gas ? 1 : .8)));
     this.total = this.n + this.bodies.filter(b => !b.gas).length * NS; this.dust.g.instanceCount = this.n; this.dust.g.attributes.aK.needsUpdate = true; this.dust.meshes.forEach(m => m.visible = this.n > 0);
   }
+  // dołącz kolejne ciało do trwającej symulacji (planeta rozrywana przez planetę)
+  join(items, hole, vel) {
+    if (!this.running) this.start(items, [hole]);
+    else { if (!this.holes.some(h => h.o === hole.o && h.alive)) { if (this.holes.length > 5) this.holes = this.holes.filter(h => h.alive).slice(-5); this.holes.push({ ...hole, vel: new V3(), feed: 0, alive: true, ...this.mass(hole.R, hole.planet) }); }
+      const n0 = this.n; for (const it of items) this.add(it, Math.floor((MAXD - n0) * .45 / (it.moon ? items.length * 2 : 1))); this.total += this.n - n0 + items.filter(i => !STYLE[i.id].gas).length * NS; this.dust.g.instanceCount = this.n; this.dust.g.attributes.aK.needsUpdate = true; }
+    this.end = this.t + 26; for (const it of items) { it.b.stress = it.moon ? .1 : .7; it.b.host = hole.o; if (vel) it.b.vel.copy(vel); }
+  }
   // promień cienia rośnie proporcjonalnie do masy, jak w prawdziwej czarnej dziurze
-  mass(R) { const k = R / .17; return { R, rs: R / 2.6, far: .9 * k, GM: .5 * k * Math.max(k, .5) }; }
-  pull(h, r) { return h.GM / Math.max(r - h.rs, h.rs * .8) ** 2 * Math.max(1, (r / h.far) ** 2.2); }
+  mass(R, planet) { const k = R / .17; return { R, rs: planet ? 0 : R / 2.6, kill: R * (planet ? .97 : .62), sink: planet ? .055 : .17, far: .9 * k, GM: .5 * k * Math.max(k, .5) }; }
+  pull(h, r) { return h.GM / Math.max(r - h.rs, h.R * .31) ** 2 * Math.max(1, (r / h.far) ** 2.2); }
   get ramp() { return Math.min(1, this.t / 1.2 + .05); }
 
   /* Czarne dziury: każda przyciąga każdą. Start prawie po orbicie wokół wspólnego środka masy. */
   launch() {
+    if (this.fixed) return;
     const H = this.holes; if (H.length < 2) return; const M = H.reduce((a, h) => a + h.GM, 0), c = new V3(); H.forEach(h => c.addScaledVector(h.pos, h.GM / M));
     for (const h of H) { const d = h.pos.clone().sub(c), r = d.length(); if (r < 1e-3) continue; const a = this.holeAcc(h, new V3()).length(); const t = d.clone().cross(h.n); if (t.lengthSq() < 1e-8) t.set(1, 0, 0); h.vel.copy(t.normalize()).multiplyScalar(Math.sqrt(a * r) * .92); }
     const mv = new V3(); H.forEach(h => mv.addScaledVector(h.vel, h.GM / M)); H.forEach(h => h.vel.sub(mv)); // środek masy stoi w miejscu
@@ -138,6 +147,7 @@ export class Tidal {
     out.set(0, 0, 0); for (const o of this.holes) if (o !== h && o.alive) { tg.copy(o.pos).sub(h.pos); const d = Math.max(tg.length(), 1e-3), m = Math.max(d, (h.R + o.R) * .55); out.addScaledVector(tg, o.GM * .55 / (m * m) * Math.max(1, (m / 1.1) ** 1.6) / d); } return out;
   }
   moveHoles(dt) {
+    if (this.fixed) return;
     const H = this.holes.filter(h => h.alive); if (H.length < 2) return;
     for (const h of H) h.vel.addScaledVector(this.holeAcc(h, th), dt);
     for (let i = 0; i < H.length; i++) for (let j = i + 1; j < H.length; j++) { // fale grawitacyjne zabierają energię tym szybciej, im bliżej siebie są dziury
@@ -162,7 +172,7 @@ export class Tidal {
     const b = { it, sty, gas, pos, q, vel: new V3(), r: it.r, stress: 0, eat: 0, rel: null, stage: 0, sp: [], sv: [], ss: new Float32Array(NS).fill(1), sf: new Float32Array(NS), sth: new Float32Array(NS), axis: new V3(0, 1, 0).applyQuaternion(q), left: 1, k: 0 };
     const sunU = it.sunU || { value: new V3(-3, 4, 4) }, tint = it.tint || [1, 1, 1];
     if (gas) {
-      b.u = { uMap: { value: tex(it.tex) }, uSun: sunU, uCol: { value: new THREE.Color(...sty.col) }, uT: shared.uT, uStress: { value: 0 }, uEat: { value: 0 }, uTip: { value: 0 }, uEmis: { value: it.id === 'sun' ? 1 : 0 }, uQ: { value: new THREE.Matrix3() }, uSt: { value: new THREE.Matrix3() }, uE: { value: new V3(0, 1, 0) }, uRad: { value: b.r } };
+      b.u = { uMap: { value: tex(it.tex) }, uSun: sunU, uCol: { value: new THREE.Color(...sty.col) }, uT: shared.uT, uStress: { value: 0 }, uEat: { value: 0 }, uTip: { value: 0 }, uEmis: { value: it.id === 'sun' ? 1 : 0 }, uQ: { value: new THREE.Matrix3() }, uSt: { value: new THREE.Matrix3() }, uE: { value: new V3(0, 1, 0) }, uV: { value: new V3() }, uRad: { value: b.r } };
       b.mesh = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ defines: { KIND: KINDS[it.id] || 0, SPOT: 'vec2(.367,.388)' }, uniforms: b.u, vertexShader: GAS_VS, fragmentShader: GAS_FS }));
     } else {
       for (let i = 0; i < NS; i++) { b.sp.push(new V3()); b.sv.push(new V3()); b.sth[i] = Math.random(); }
@@ -189,6 +199,7 @@ export class Tidal {
   }
 
   step(dt) {
+    if (!this.holes.some(h => h.alive)) { this.running = false; return; }
     this.t += dt; this.moveHoles(dt); for (const h of this.holes) h.feed *= 1 - .9 * dt;
     for (const b of this.bodies) {
       if (b.stage === 3) continue; const par = b.it.parent?.b, h = this.field(b.pos, tf), R = h.R, r0 = this.r, a0 = this.a; b.h = h;
@@ -206,7 +217,7 @@ export class Tidal {
       // naprężenie pływowe sumuje się od wszystkich czarnych dziur (~ masa / odległość³)
       let tide = 0; for (const o of this.holes) if (o.alive) tide += ((o.R * 2.4 + b.r * 1.3) / o.pos.distanceTo(b.pos)) ** 3;
       if (b.stage === 1) b.stress += Math.min(tide, 2.4) * (b.gas ? .55 : .8) * dt * Math.min(1, this.t / 1.5); if (r < R * 1.35) b.stress += 3 * dt;
-      b.q.premultiply(tq.setFromAxisAngle(b.axis, .5 * dt)); b.k = (b.gas ? .75 : .55) * clamp(b.stress, 0, 1.3) ** 2; const near = b.stress - .75;
+      b.q.premultiply(tq.setFromAxisAngle(b.axis, .5 * dt)); b.k = (b.gas ? .5 : .55) * clamp(b.stress, 0, 1.3) ** 2; const near = b.stress - .75;
       if (b.gas) { b.eat = clamp((b.stress - .6) / 1.7, 0, 1); b.left = 1 - b.eat; if (b.eat >= 1) b.stage = 3; continue; }
       let left = 0;
       for (let i = 0; i < NS; i++) if (!b.sf[i]) {
@@ -218,7 +229,7 @@ export class Tidal {
     }
     for (const b of this.bodies) if (!b.gas) for (let i = 0; i < NS; i++) if (b.sf[i] && b.ss[i] > 0) {
       b.sf[i] += dt; const h = this.fly(b.sp[i], b.sv[i], dt, .5 + b.sth[i] * .5), r = this.r;
-      b.ss[i] -= dt * (.035 + .3 * clamp(h.R * 2 / r - .6, 0, 1)); if (r < h.R * .62 || b.ss[i] < .03) { b.ss[i] = 0; this.eaten++; h.feed += r < h.R * 1.6 ? .02 : .004; }
+      b.ss[i] -= dt * (.035 + .3 * clamp(h.R * 2 / r - .6, 0, 1)); if (r < h.kill || b.ss[i] < .03) { b.ss[i] = 0; this.eaten++; h.feed += r < h.R * 1.6 ? .02 : .004; }
     }
     const P = this.p, V = this.v;
     for (let i = 0; i < this.n; i++) {
@@ -236,8 +247,9 @@ export class Tidal {
         continue; }
       ta.set(P[j], P[j + 1], P[j + 2]); tb.set(V[j], V[j + 1], V[j + 2]); const h = this.fly(ta, tb, dt, .45 + (i % 17) / 17 * .9);
       P[j] = ta.x; P[j + 1] = ta.y; P[j + 2] = ta.z; V[j] = tb.x; V[j + 1] = tb.y; V[j + 2] = tb.z;
-      if (this.r < h.R * .62 || (this.t > 50 && Math.random() < .02)) { this.st[i] = 2; this.eaten++; h.feed += .0012; }
+      if (this.r < h.kill || (this.t > 50 && Math.random() < .02)) { this.st[i] = 2; this.eaten++; h.feed += .0012; }
     }
+    if (this.fixed && this.t > this.end) { this.running = false; return; }
     const one = this.holes.filter(h => h.alive).length < 2; if (this.eaten >= this.total * .995 && one) { this.idle += dt; if (this.idle > 1.5) this.running = false; } if (this.t > 75) this.running = false;
   }
   stretch(v, e, k) { const d = v.dot(e), s = 1 / Math.sqrt(1 + k); return v.multiplyScalar(s).addScaledVector(e, d * (1 + k - s)); }
@@ -245,7 +257,7 @@ export class Tidal {
   fly(p, v, dt, drag) {
     const H = this.field(p, tf), r = this.r, a = this.a; v.addScaledVector(tf, dt); td.copy(p).sub(H.pos); v.sub(H.vel);
     const near = clamp((H.R * 5.5 - r) / (H.R * 3), 0, 1);
-    if (near > 0) { const h = td.dot(H.n), k = near * drag * 1.5 * dt; tc.copy(td).cross(H.n).normalize().multiplyScalar(Math.sqrt(a * r)); tc.addScaledVector(td, -.17 * tc.length() / r).addScaledVector(H.n, -h * 5); v.lerp(tc, Math.min(k, 1)); }
+    if (near > 0) { const h = td.dot(H.n), k = near * drag * 1.5 * dt; tc.copy(td).cross(H.n).normalize().multiplyScalar(Math.sqrt(a * r)); tc.addScaledVector(td, -H.sink * tc.length() / r).addScaledVector(H.n, -h * 5); v.lerp(tc, Math.min(k, 1)); }
     else v.multiplyScalar(1 - .1 * dt);
     const cap = Math.sqrt(2 * a * r) * .88, sp = v.length(); if (sp > cap) v.multiplyScalar(cap / sp); // szczątki zostają związane z dziurą
     v.add(H.vel); p.addScaledVector(v, dt); return H;
@@ -261,16 +273,16 @@ export class Tidal {
       const u = b.u, h = b.h || this.holes.find(x => x.alive); u.uQ.value.setFromMatrix4(tm.makeRotationFromQuaternion(b.q)); u.uStress.value = clamp(b.stress * 1.2, 0, 1);
       const e = b.e || tv.set(0, 1, 0), k = b.k, s = 1 / Math.sqrt(1 + k), t = 1 + k - s; u.uSt.value.set(s + e.x * e.x * t, e.x * e.y * t, e.x * e.z * t, e.y * e.x * t, s + e.y * e.y * t, e.y * e.z * t, e.z * e.x * t, e.z * e.y * t, s + e.z * e.z * t);
       const q = b.r * Math.cbrt(Math.max(b.left, 0));
-      if (b.gas) { b.mesh.visible = this.running && b.stage < 3; b.mesh.position.copy(b.pos); u.uE.value.copy(e); u.uRad.value = q; u.uEat.value = b.eat; u.uTip.value = clamp(b.stress * 1.1 - .1, 0, 1.1); b.core.visible = b.mesh.visible && b.eat > .15; b.core.position.copy(b.pos); b.core.scale.setScalar(q * Math.max(.25, s - .4 * u.uTip.value)); continue; }
+      if (b.gas) { b.mesh.visible = this.running && b.stage < 3; b.mesh.position.copy(b.pos); u.uE.value.copy(e); if (h) { tv.copy(b.vel).sub(h.vel); tv.addScaledVector(e, -tv.dot(e)); if (tv.lengthSq() > 1e-8) u.uV.value.copy(tv.normalize()); } u.uRad.value = q; u.uEat.value = b.eat; u.uTip.value = clamp(b.stress * 1.1 - .1, 0, 1.1); b.core.visible = b.mesh.visible && b.eat > .15; b.core.position.copy(b.pos); b.core.scale.setScalar(q * Math.max(.25, s - .4 * u.uTip.value)); continue; }
       let any = false; for (let i = 0; i < NS; i++) { const z = this.running ? b.ss[i] : 0; if (z > 0) any = true; u.uP.value[i].set(b.sp[i].x, b.sp[i].y, b.sp[i].z, b.sf[i] ? z * .96 : 1); } b.mesh.visible = any;
-      u.uHole.value.copy(h.pos); u.uHR.value = h.R; b.core.visible = this.running && b.stage < 3 && b.left > 0; b.core.position.copy(b.pos); b.core.scale.setScalar(b.r * 1.9 * Math.min(1, .25 + b.left * .75));
+      u.uHole.value.copy(h.pos); u.uHR.value = h.planet && !h.hot ? h.R * .5 : h.R; b.core.visible = this.running && b.stage < 3 && b.left > 0; b.core.position.copy(b.pos); b.core.scale.setScalar(b.r * 1.9 * Math.min(1, .25 + b.left * .75));
     }
     if (!this.n) return;
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, q = i * 4; if (!this.running || this.st[i] !== 1) { g.aCol.array[q + 3] = 0; continue; }
-      let r = 9; for (const h of this.holes) if (h.alive) r = Math.min(r, Math.hypot(P[j] - h.pos.x, P[j + 1] - h.pos.y, P[j + 2] - h.pos.z) / h.R);
-      const h = clamp((4 - r) / 2.6, 0, 1), w = h * h;
-      g.aCol.array[q] = c[j] + (1 - c[j]) * h; g.aCol.array[q + 1] = c[j + 1] + (.5 + .4 * w - c[j + 1]) * h; g.aCol.array[q + 2] = c[j + 2] + (.1 + .5 * w * w - c[j + 2]) * h; g.aCol.array[q + 3] = this.s[i] * clamp((r - .62) * 4, 0, 1);
+      let r = 9; const fade = this.fixed ? clamp((this.end - this.t) / 5, 0, 1) : 1, cold = this.fixed && !this.holes.some(h => h.hot); for (const h of this.holes) if (h.alive) r = Math.min(r, Math.hypot(P[j] - h.pos.x, P[j + 1] - h.pos.y, P[j + 2] - h.pos.z) / h.R);
+      const h = cold ? clamp((1.35 - r) / .4, 0, .8) : clamp((4 - r) / 2.6, 0, 1), w = h * h;
+      g.aCol.array[q] = c[j] + (1 - c[j]) * h; g.aCol.array[q + 1] = c[j + 1] + (.5 + .4 * w - c[j + 1]) * h; g.aCol.array[q + 2] = c[j + 2] + (.1 + .5 * w * w - c[j + 2]) * h; g.aCol.array[q + 3] = this.s[i] * fade * (this.fixed ? 1 : clamp((r - .62) * 4, 0, 1));
     }
     g.aP.array.set(P); g.aV.array.set(this.v); g.aP.needsUpdate = g.aV.needsUpdate = g.aCol.needsUpdate = true;
   }

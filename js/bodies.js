@@ -19,17 +19,40 @@ const QUAD = new THREE.PlaneGeometry(2, 2);
 const PREMUL = { transparent: true, depthWrite: false, blending: THREE.CustomBlending,
   blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 
-const VS = `varying vec2 vUv;varying vec3 vN,vW,vL;
-void main(){vUv=uv;vL=position;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}`;
+// uPull: kierunek i siła pływów, które wyciągają planetę w stronę sąsiada
+const VS = `varying vec2 vUv;varying vec3 vN,vW,vL;uniform vec3 uPull;
+void main(){vUv=uv;vL=position;vec4 w=modelMatrix*vec4(position,1.);float pk=length(uPull);if(pk>.001){vec3 e=uPull/pk,o=w.xyz-modelMatrix[3].xyz;float al=dot(o,e);w.xyz+=e*al*pk*(1.+.35*al/length(o))-(o-e*al)*pk*.3;}vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}`;
 
 const PLANET_FS = `
 varying vec2 vUv;varying vec3 vN,vW,vL;
-uniform sampler2D uMap,uNight,uClouds,uRing;uniform vec3 uSun,uC;uniform vec4 uAtmo;uniform float uT,uAmb,uBump,uGas;uniform mat3 uInv;uniform vec3 uTint;
+uniform sampler2D uMap,uNight,uClouds,uRing;uniform vec3 uSun,uC;uniform vec4 uAtmo;uniform float uT,uAmb,uBump,uGas;uniform mat3 uInv;uniform vec3 uTint;uniform float uHeat,uBurn,uIce,uTide;uniform vec4 uHit;
 ${NOISE}${FLOW}
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
  vec3 V=normalize(cameraPosition-vW),N=normalize(vN),L=normalize(uSun-vW);
  vec3 P=normalize(vL),glow,base=lin(surface(uMap,vUv,P,uT,glow)*uTint);
+ float hot=max(uHeat,uBurn*.0);vec3 lava=vec3(0.);
+ #if KIND>=5
+  // rozgrzewanie: woda i zieleń znikają, potem skorupa ciemnieje i pęka lawą
+  float lum=dot(base,vec3(.4)),dry=max(smoothstep(.15,.6,uHeat),uBurn),rn=fbm(P*5.+3.);
+  base=mix(base,mix(vec3(.2,.11,.055),vec3(.45,.29,.15),rn+lum*.6),dry*(KIND==8?.92:.4));
+  float ch=max(smoothstep(.55,.95,uHeat),uBurn);base=mix(base,vec3(.035,.026,.024)*(.6+rn*1.6),ch*.88);
+  float rid=1.-abs(fbm(P*6.5+vec3(0.,uT*.015,0.))*2.-.94)*5.,rd=1.-abs(fbm(P.zxy*14.)*2.-.94)*4.;
+  float face=.55+.45*smoothstep(-.3,.8,dot(normalize(vN),normalize(uSun-vW)));
+  float melt=smoothstep(.45,1.,uHeat)*face,cr=max(melt,uTide*.95);
+  lava=mix(vec3(1.,.2,.02),vec3(1.,.72,.28),smoothstep(.55,1.,rid))*(smoothstep(1.-cr*1.1,1.02,rid)+smoothstep(1.02-cr*.5,1.05,rd)*.5)*step(.02,cr)*1.5;
+  lava+=vec3(1.,.3,.05)*melt*melt*.45*(.5+vn(P*8.+uT*.3));
+  lava+=vec3(.9,.18,.02)*uBurn*(1.-uHeat)*.35*smoothstep(.8,1.,rid);
+ #else
+  base=mix(base,base*vec3(1.7,.85,.4)+vec3(.09,.025,.0),smoothstep(.1,.9,uHeat));base*=1.-uBurn*.35;
+  lava=vec3(1.,.4,.12)*(uHeat*uHeat*.35*smoothstep(-.2,.9,dot(normalize(vN),normalize(uSun-vW)))+uTide*uTide*.25*smoothstep(.45,.7,fbm(P*6.+uT*.3)));
+ #endif
+ #if KIND==8
+  float fr=smoothstep(1.02-uIce*1.1,.98-uIce*1.1+.12,abs(P.y)+(fbm(P*6.)-.47)*.35)*step(.01,uIce);
+  base=mix(base,vec3(.72,.83,.92)*(.8+.3*fbm(P*12.)),fr*.93);
+ #endif
+ if(uHit.w>0.){float ht=uT-uHit.w;if(ht<14.){float hd=distance(P,uHit.xyz),e2=exp(-ht*.28);
+  lava+=vec3(1.,.5,.13)*e2*(smoothstep(.34,.05,hd)*(.8+vn(P*22.+uT))+smoothstep(.07,.0,abs(hd-min(ht*.35,1.9)))*exp(-ht*.7)*1.2);base*=1.-.7*smoothstep(.36,.15,hd)*exp(-ht*.1);}}
  if(uBump>0.){ // relief z jasności tekstury
   float h=dot(texture2D(uMap,vUv).rgb,vec3(.333));
   vec3 dx=dFdx(vW),dy=dFdy(vW),r1=cross(dy,N),r2=cross(N,dx);float det=dot(dx,r1);
@@ -40,7 +63,8 @@ void main(){
  #ifdef EARTH
   float cl=texture2D(uClouds,vUv+vec2(uT*.0022+(vn(P*6.+uT*.03)-.5)*.012,(vn(P.zxy*6.-uT*.03)-.5)*.008)).r;
   float sh=texture2D(uClouds,vUv+vec2(uT*.0022+.0035,.002)).r;
-  float sea=smoothstep(.0,.06,base.b-base.r);
+  float vap=smoothstep(.1,.35,uHeat)*(1.-smoothstep(.4,.7,uHeat));cl=clamp(cl*(1.+vap*1.6)+vap*.25*fbm(P*5.+uT*.1),0.,1.)*(1.-max(smoothstep(.5,.8,uHeat),uBurn));sh*=1.-max(smoothstep(.5,.8,uHeat),uBurn);
+  float sea=smoothstep(.0,.06,base.b-base.r)*(1.-smoothstep(.1,.5,uHeat))*(1.-uBurn)*(1.-fr*.8);
   float sp=pow(max(dot(reflect(-L,N),V),0.),38.)*sea*(1.-cl);
   base=base*1.25*(1.-.45*sh);
   base=mix(base,vec3(.95),smoothstep(.12,.85,cl));
@@ -54,13 +78,13 @@ void main(){
  c*=mix(1.,.55+.45*pow(nv,.55),uGas);
  #ifdef EARTH
   c+=sp*vec3(1.,.85,.6)*.7;
-  c+=lin(texture2D(uNight,vUv).rgb)*vec3(1.6,1.25,.8)*1.6*smoothstep(.12,-.12,geo)*(1.-.7*cl);
+  c+=lin(texture2D(uNight,vUv).rgb)*vec3(1.6,1.25,.8)*1.6*smoothstep(.12,-.12,geo)*(1.-.7*cl)*(1.-smoothstep(.1,.3,max(uHeat,uBurn)))*(1.-uIce*.9);
  #endif
- c+=glow*(1.-smoothstep(-.1,.35,geo)*.75);
+ c+=lava;c+=glow*(1.-smoothstep(-.1,.35,geo)*.75);
  #if KIND==8
   c+=vec3(.75,.85,1.)*bolt(P,uT,1.7)*cl*2.*smoothstep(.15,-.1,geo);
   float la=abs(P.y),au=smoothstep(.05,.0,abs(la-.915-.02*vn(vec3(P.xz*3.,uT*.3))))*fbm(vec3(P.xz*9.+uT*.25,uT*.4))*2.;
-  c+=mix(vec3(.05,1.,.45),vec3(.55,.2,1.),smoothstep(.9,.95,la))*au*smoothstep(.2,-.15,geo)*.9;
+  c+=mix(vec3(.05,1.,.45),vec3(.55,.2,1.),smoothstep(.9,.95,la))*au*smoothstep(.2,-.15,geo)*.9*(1.-max(smoothstep(.3,.7,uHeat),uBurn));
  #endif
  #if KIND==7
   c+=vec3(1.,.35,.08)*smoothstep(.75,1.,geo)*(.1+.08*vn(P*20.+uT));
@@ -124,19 +148,20 @@ const FLOOR_FS = `varying vec2 vUv;uniform float uI;void main(){float r=length(v
 function planet(b, sunU, tint) {
   const g = new THREE.Group(), axis = new THREE.Group();
   axis.rotation.z = b.tilt * Math.PI / 180; g.add(axis);
-  const at = new THREE.Vector4(...(b.atmo || [0, 0, 0, 0])), C = { value: new THREE.Vector3() };
+  const at = new THREE.Vector4(...(b.atmo || [0, 0, 0, 0])), at0 = at.clone(), warm = new THREE.Vector4(1, .5, .18, 1),
+    fx = { heat: { value: 0 }, burn: { value: 0 }, ice: { value: 0 }, tide: { value: 0 }, pull: { value: new THREE.Vector3() }, hit: { value: new THREE.Vector4(0, 0, 0, -1) }, tail: { value: b.id === 'mercury' ? 1 : 0 }, atmo(h, bu) { const w = at0.w; at.copy(at0).lerp(warm, Math.min(1, h * 1.3)); at.w = b.gas ? w + h * .5 : w * (1 - .85 * Math.max(bu, 0)) + (b.atmo ? h * (1 - bu) * .4 : 0); this.tail.value = Math.max(b.id === 'mercury' ? 1 : 0, h > .12 ? Math.min(1.7, (h - .12) * 2.2) * (b.gas ? 1 : 1 - bu * .6) : 0); } }, C = { value: new THREE.Vector3() };
   const defines = { KIND: KINDS[b.id] || 9, SPOT: 'vec2(.367,.388)' }; if (b.id === 'earth') defines.EARTH = 1; if (b.ring === 1) defines.RING = 1;
   const mat = new THREE.ShaderMaterial({ defines, vertexShader: VS, fragmentShader: PLANET_FS, uniforms: {
-    uMap: { value: tex(b.tex) }, uTint: { value: new THREE.Color(...(tint || (b.id === 'mercury' ? [1.55, 1.45, 1.35] : [1, 1, 1]))) }, uSun: sunU, uAtmo: { value: at }, uT: shared.uT, uAmb: shared.uAmb, uC: C,
+    uMap: { value: tex(b.tex) }, uHeat: fx.heat, uBurn: fx.burn, uIce: fx.ice, uTide: fx.tide, uPull: fx.pull, uHit: fx.hit, uTint: { value: new THREE.Color(...(tint || (b.id === 'mercury' ? [1.55, 1.45, 1.35] : [1, 1, 1]))) }, uSun: sunU, uAtmo: { value: at }, uT: shared.uT, uAmb: shared.uAmb, uC: C,
     uBump: { value: b.bump || 0 }, uGas: { value: b.gas ? 1 : 0 }, uInv: { value: new THREE.Matrix3() },
     uNight: { value: b.id === 'earth' ? tex('earth_nightmap') : null }, uClouds: { value: b.id === 'earth' ? tex('earth_clouds') : null },
     uRing: { value: b.ring === 1 ? tex('saturn_ring', 'png') : null } } });
   const ball = new THREE.Mesh(SPHERE, mat); axis.add(ball);
   const rad = { value: 1 };
-  if (b.id === 'mercury') g.add(tail(sunU));
+  if (!tint && b.id !== 'moon') g.add(tail(sunU, fx.tail, { mercury: [1, .72, .3], earth: [.6, .82, 1], venus: [1, .85, .5], mars: [1, .55, .35], uranus: [.6, .95, 1], neptune: [.45, .65, 1] }[b.id] || [1, .8, .55]));
   if (b.atmo) {
     const m = new THREE.Mesh(LOW, new THREE.ShaderMaterial({ ...PREMUL, side: THREE.BackSide, vertexShader: VS, fragmentShader: ATMO_FS,
-      uniforms: { uSun: sunU, uAtmo: { value: at }, uAmb: shared.uAmb } }));
+      uniforms: { uSun: sunU, uAtmo: { value: at }, uAmb: shared.uAmb, uPull: fx.pull } }));
     m.scale.setScalar(b.id === 'earth' ? 1.09 : 1.06); g.add(m);
   }
   if (b.ring) {
@@ -150,11 +175,11 @@ function planet(b, sunU, tint) {
     const m = planet({ ...byId.moon, name }, sunU, tn); m.scale.setScalar(r); moons.add(m); return { name, r, d, w, tint: tn, g: m, a: i * 2.1 + 1 };
   });
   const q = new THREE.Matrix4();
-  g.userData = { b, moons, list, ball, tick(dt, t) {
+  g.userData = { b, moons, list, ball, fx, tick(dt, t) {
     ball.rotation.y += b.spin * dt;
     ball.getWorldPosition(C.value); rad.value = ball.getWorldScale(tmp).x;
     if (b.ring === 1) mat.uniforms.uInv.value.setFromMatrix4(q.extractRotation(ball.matrixWorld).transpose());
-    if (moons.visible) for (const m of list) { const a = m.a - t * m.w; m.g.position.set(Math.cos(a) * m.d, 0, Math.sin(a) * m.d); m.g.updateMatrixWorld(true); m.g.userData.tick(dt, t); }
+    if (moons.visible) for (const m of list) { const a = m.a - t * m.w; if (!m.dyn) m.g.position.set(Math.cos(a) * m.d, 0, Math.sin(a) * m.d); m.g.updateMatrixWorld(true); m.g.userData.tick(dt, t); }
   } };
   return g;
 }
@@ -174,12 +199,12 @@ function loops() {
       o.d.set(Math.cos(a) * s, z, Math.sin(a) * s); o.m.quaternion.setFromUnitVectors(up, o.d).multiply(new THREE.Quaternion().setFromAxisAngle(up, r(3) * 3)); o.w = .1 + r(4) * .14; o.h = 1 + r(5) * 1.4; }
     o.m.position.copy(o.d).multiplyScalar(.98); o.m.scale.set(o.w * (.8 + f * .4), o.w * o.h * (.1 + l), o.w); o.m.material.uniforms.uL.value = Math.min(1, l * 1.8); }); } };
 }
-/* Merkury: ogon sodu zdmuchiwany przez Słońce */
-function tail(sunU) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, uniforms: { uT: shared.uT, uSun: sunU },
+/* Ogon: Merkury ma go zawsze, inne planety, gdy Słońce odparowuje ich atmosferę */
+function tail(sunU, str, col) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, uniforms: { uT: shared.uT, uSun: sunU, uA: str, uCol: { value: new THREE.Color(...col) } },
     vertexShader: `uniform vec3 uSun;varying vec2 vP;void main(){vec3 c=modelMatrix[3].xyz;float s=length(modelMatrix[0].xyz);vec3 a=normalize(c-uSun),b=normalize(cross(a,cameraPosition-c));vP=vec2(uv.x,uv.y*2.-1.);
      gl_Position=projectionMatrix*viewMatrix*vec4(c+a*uv.x*6.*s+b*vP.y*s*(1.05+uv.x*.9),1.);}`,
-    fragmentShader: `varying vec2 vP;uniform float uT;${NOISE}void main(){float n=vn(vec3(vP.x*9.-uT*1.6,vP.y*3.5,uT*.3));float a=pow(1.-vP.x,1.8)*smoothstep(1.,.1,abs(vP.y))*(.35+.65*n)*.5*smoothstep(0.,.1,vP.x);gl_FragColor=vec4(vec3(1.,.72,.3)*a,a*.25);}` }));
+    fragmentShader: `varying vec2 vP;uniform float uT,uA;uniform vec3 uCol;${NOISE}void main(){if(uA<=0.)discard;float n=vn(vec3(vP.x*9.-uT*1.6,vP.y*3.5,uT*.3));float a=pow(1.-vP.x,1.8)*smoothstep(1.,.1,abs(vP.y))*(.35+.65*n)*.5*smoothstep(0.,.1,vP.x)*uA;gl_FragColor=vec4(uCol*a,a*.25);}` }));
   m.frustumCulled = false; return m;
 }
 

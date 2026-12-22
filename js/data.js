@@ -46,8 +46,8 @@ export const BODIES = [
 ];
 // Największe księżyce: [nazwa, promień i odległość w promieniach planety (umowne), tempo, barwa]
 export const MOONS = {
-  earth: [['Księżyc', .27, 2.9, .25, [1, 1, 1]]],
-  mars: [['Fobos', .1, 1.75, .8, [.95, .8, .7]], ['Deimos', .075, 2.5, .45, [1, .88, .76]]],
+  earth: [['Księżyc', .27, 2.9, .5, [1, 1, 1]]],
+  mars: [['Fobos', .1, 1.75, .8, [.95, .8, .7]], ['Deimos', .075, 2.5, .5, [1, .88, .76]]],
   jupiter: [['Io', .085, 1.55, .8, [1.25, 1.1, .5]], ['Europa', .075, 1.95, .55, [1.25, 1.17, 1.05]], ['Ganimedes', .115, 2.45, .38, [.95, .86, .76]], ['Kallisto', .105, 3, .25, [.68, .62, .56]]],
   saturn: [['Tytan', .13, 3.1, .3, [1.3, .92, .42]], ['Rea', .06, 2.6, .5, [1.15, 1.15, 1.15]]],
   uranus: [['Tytania', .09, 2.4, .4, [1, .95, .92]], ['Oberon', .085, 2.9, .28, [.92, .82, .78]]],

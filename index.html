@@ -9,11 +9,12 @@
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 </head><body data-mode="intro">
+<div id="splash" role="status" aria-label="Wczytywanie"><img src="ix-logo.png" alt="" width="144" height="144"><p>IX AI Software</p><i><b id="bar"></b></i></div>
 <canvas id="c3d"></canvas><canvas id="car" hidden></canvas>
 <div id="labels" aria-hidden="true"></div>
 
 <section id="intro">
-  <header><img src="ix-logo.png" alt="IX" width="36" height="36"><span>IX AI Software</span></header>
+  <header><img src="ix-logo.png" alt="IX" width="36" height="36"><span>IX AI Software</span><button class="about">O autorze</button></header>
   <div class="hero">
     <h1>Kosmos w&nbsp;pokoju</h1>
     <p>Ustaw planety, Słońce i czarną dziurę obok siebie i obejrzyj je z każdej strony.</p>
@@ -33,13 +34,16 @@
     <button id="rip" class="ic" aria-label="Otwórz kosmos w ścianach"><svg viewBox="0 0 24 24"><path d="M13 2l-3 6 4 3-5 5 3 2-2 4M14 11l5-2M9 16l-5 1"/></svg></button>
     <button id="undo" class="pill" hidden>Napraw pokój</button>
     <button id="centre" class="ic" aria-label="Wyśrodkuj przede mną"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+    <button id="grid" class="ic" aria-label="Siatka grawitacji"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 6c7 0 8 14 10 14s3-14 10-14M7.4 10h9.200M9.300 15h5.400"/></svg></button>
     <details id="more"><summary class="ic" aria-label="Ustawienia"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></summary>
       <div class="pop">
         <label class="rng"><span>Przyciemnienie pokoju</span><input id="dim" type="range" min="0" max=".85" step="any"></label>
         <label class="sw"><span>Podpisy</span><input id="o-labels" type="checkbox"></label>
         <label class="sw"><span>Linie orbit</span><input id="o-orbits" type="checkbox"></label>
+        <label class="sw"><span>Siły między planetami</span><input id="o-forces" type="checkbox"></label>
         <label class="sw"><span>Dźwięk</span><input id="o-sound" type="checkbox"></label>
         <label class="sw" id="bgrow" hidden><span>Tło: gwiazdy</span><input id="o-bg" type="checkbox"></label>
+        <button class="about">O autorze</button>
         <button id="clear">Usuń wszystkie obiekty</button>
       </div></details>
   </div>
@@ -71,5 +75,15 @@
     </section>
   </div>
 </div>
+<dialog id="about" aria-labelledby="abt">
+  <div class="ah"><img src="ix-logo.png" alt="IX" width="72" height="72"><div><h2 id="abt">IX AI Software</h2><p>Autor aplikacji Kosmos w pokoju</p></div></div>
+  <p>Planety, Słońce i czarne dziury w Twoim pokoju, w przeglądarce telefonu i tabletu. Bez instalowania. Obraz z aparatu jest przetwarzany na urządzeniu i nigdzie nie jest wysyłany.</p>
+  <h3>Co jest prawdziwe</h3>
+  <p>Dane planet, ich dzisiejsze położenie i sposób, w jaki czarna dziura zagina światło. W pokoju rozmiary i masy są umowne, a czas przyspieszony, żeby działanie grawitacji było widać.</p>
+  <h3>Wykorzystane materiały</h3>
+  <p>Tekstury: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (CC BY 4.0). Grafika 3D: three.js (MIT). Font: Jost (OFL). <span id="arlic2">AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE" target="_blank" rel="noopener">licencja</a>.</span></p>
+  <p class="cp">© 2026 IX AI Software</p>
+  <form method="dialog"><button class="main">Zamknij</button></form>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body></html>

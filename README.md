@@ -1,1 +1,14 @@
-# ix-kosmos-ar
+# Kosmos w pokoju
+
+Aplikacja webowa AR: Słońce, planety, Księżyc i czarna dziura w pokoju. Telefon i tablet (Safari na iOS/iPadOS 16.4+, Chrome na Androidzie), na komputerze podgląd 3D. Strona statyczna, bez budowania.
+
+Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa tylko przez **https** (albo localhost), więc na telefon trzeba ją opublikować, np. przez GitHub Pages.
+
+- `js/app.js` tryby, dotyk, interfejs, sekwencja zapadania się Słońca
+- `js/bodies.js` planety, Słońce, czarna dziura (śledzenie promieni)
+- `js/tidal.js` symulacja rozrywania planet i księżyców (przycisk Działaj)
+- `js/effects.js` pęknięcia, iskry, tło podglądu
+- `js/ar.js` połączenie z silnikiem 8th Wall
+- `js/data.js` dane i pozycje planet (elementy orbitalne JPL)
+
+Licencje: tekstury Solar System Scope (CC BY 4.0; mniejsze księżyce to przebarwiona tekstura Księżyca), three.js (MIT), font Jost (OFL). `lib/xr` to 8th Wall Engine, © 2026 Niantic Spatial, Inc., na warunkach `lib/xr/LICENSE`: darmowy, ale nie wolno go używać w produkcie płatnym, którego wartość wynika głównie z tego silnika, ani usuwać informacji o autorze.

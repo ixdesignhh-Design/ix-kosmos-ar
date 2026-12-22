@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<title>Kosmos w pokoju · IX AI Software</title>
+<meta name="claude:search" content="Aplikacja AR i 3D z planetami Układu Słonecznego, Słońcem i czarną dziurą. Użytkownik rozstawia je po pokoju, patrzy, jak czarna dziura rozrywa planety z księżycami, ogląda z każdej strony, ustawia prawdziwe odległości i uruchamia animację zapadania się Słońca. Ciemny ekran, złote światło.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Planety, Słońce i czarna dziura w Twoim pokoju. AR w przeglądarce na telefon i tablet.">
+<link rel="icon" href="ix-logo.png"><link rel="apple-touch-icon" href="ix-logo.png"><link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head><body data-mode="intro">
+<canvas id="c3d"></canvas><canvas id="car" hidden></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<section id="intro">
+  <header><img src="ix-logo.png" alt="IX" width="36" height="36"><span>IX AI Software</span></header>
+  <div class="hero">
+    <h1>Kosmos w&nbsp;pokoju</h1>
+    <p>Ustaw planety, Słońce i czarną dziurę obok siebie i obejrzyj je z każdej strony.</p>
+    <div class="cta"><button id="go" class="main">Uruchom AR</button><button id="try">Podgląd 3D</button></div>
+    <p id="err" role="status"></p>
+  </div>
+  <footer>© 2026 IX AI Software. Tekstury: <a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> (CC BY 4.0).<span id="arlic"> AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE">licencja i wyłączenie gwarancji</a>.</span></footer>
+</section>
+
+<div id="app">
+  <div class="top">
+    <button id="exit" class="ic" aria-label="Wyjdź"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <nav id="modes"><button data-m="room">Mój pokój</button><button data-m="system">Układ</button><button data-m="real">Odległości</button></nav>
+    <button id="shot" class="ic" aria-label="Zrób zdjęcie"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+  </div>
+  <div class="side">
+    <button id="rip" class="ic" aria-label="Otwórz kosmos w ścianach"><svg viewBox="0 0 24 24"><path d="M13 2l-3 6 4 3-5 5 3 2-2 4M14 11l5-2M9 16l-5 1"/></svg></button>
+    <button id="undo" class="pill" hidden>Napraw pokój</button>
+    <button id="centre" class="ic" aria-label="Wyśrodkuj przede mną"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+    <details id="more"><summary class="ic" aria-label="Ustawienia"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></summary>
+      <div class="pop">
+        <label class="rng"><span>Przyciemnienie pokoju</span><input id="dim" type="range" min="0" max=".85" step="any"></label>
+        <label class="sw"><span>Podpisy</span><input id="o-labels" type="checkbox"></label>
+        <label class="sw"><span>Linie orbit</span><input id="o-orbits" type="checkbox"></label>
+        <label class="sw"><span>Dźwięk</span><input id="o-sound" type="checkbox"></label>
+        <label class="sw" id="bgrow" hidden><span>Tło: gwiazdy</span><input id="o-bg" type="checkbox"></label>
+        <button id="clear">Usuń wszystkie obiekty</button>
+      </div></details>
+  </div>
+  <p id="toast" role="status" hidden></p>
+  <div class="dock">
+    <div class="acts"><button id="act" class="fire" hidden>Działaj</button><button id="slow" hidden>Zwolnij</button><button id="back" hidden>Przywróć planety</button></div>
+    <section id="card" hidden>
+      <div class="hd"><h2 id="name"></h2><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
+      <div id="own">
+        <label class="rng"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
+        <label class="rng"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
+        <div class="row"><button id="carry" class="main">Weź do ręki</button><button id="del">Usuń</button></div>
+      </div>
+      <button id="nova" class="fire">Zapadnij Słońce</button>
+    </section>
+    <section class="only-room scroll" id="shelf" aria-label="Dodaj obiekt"></section>
+    <section class="only-sys panel">
+      <div class="only-real">
+        <div class="seg" id="aus"><button data-au="0.1">Pokój<small>Neptun 3 m</small></button><button data-au="1">Ogród<small>Neptun 30 m</small></button><button data-au="10">Ulica<small>Neptun 300 m</small></button></div>
+        <label class="sw"><span>Prawdziwe rozmiary</span><input id="truesize" type="checkbox"></label>
+        <p id="aunote"></p>
+      </div>
+      <label class="rng only-model"><span>Wielkość modelu <b id="scalev"></b></span><input id="scale" type="range" min="-1.2" max="1.386" step="any"></label>
+      <div class="time"><label class="rng"><span><b id="date"></b><b id="speedv"></b></span><input id="speed" type="range" min="0" max="6" step="1" aria-label="Tempo czasu"></label><button id="today">Dziś</button></div>
+    </section>
+  </div>
+</div>
+<script type="module" src="js/app.js"></script>
+</body></html>

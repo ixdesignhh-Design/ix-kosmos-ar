@@ -1,0 +1,431 @@
+import * as THREE from 'three';
+import { OrbitControls } from '../lib/OrbitControls.js';
+import { BODIES, PLANETS, byId, helio, AU_KM } from './data.js';
+import { makeBody, floorGlow, shared, screen } from './bodies.js';
+import { dimmer, bakeCracks, shell, studioRoom, studioSky, sparks, flash, H } from './effects.js';
+import { Tidal } from './tidal.js';
+import { arPossible, isMobile, loadEngine, askMotion, startAR } from './ar.js';
+
+const $ = s => document.querySelector(s), V3 = THREE.Vector3;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const S = Object.assign({ dim: .35, labels: true, orbits: true, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
+function load(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
+function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ o: objs.filter(o => !o.temp).map(o => ({ id: o.was || o.id, p: o.g.position.toArray(), r: o.r })) })); } catch {} }
+
+/* ---------- scena ---------- */
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .02, 3000);
+const roomG = new THREE.Group(), sysG = new THREE.Group(), sysIn = new THREE.Group(); sysG.add(sysIn); scene.add(roomG, sysG);
+const dim = dimmer(), cracks = shell(), bgRoom = studioRoom(), bgSky = studioSky(), burst = sparks(), boom = flash();
+scene.add(dim, cracks, bgRoom, bgSky, burst, boom);
+const tidal = new Tidal(scene); let gone = [], slowmo = 1;
+let renderer, controls, ar = null, live = false, mode = 'intro', sel = null, carry = false, simT = Date.now(), clock = 0, last = 0, wantShot = false;
+
+/* ---------- własna aranżacja ---------- */
+const objs = [], sunRoom = { value: new V3(-3, 4, 4) };
+function addObj(id, p, r) {
+  const sunU = { value: new V3(-3, 4, 4) }, g = makeBody(id, sunU), o = { id, g, r: r || byId[id].r, s: 0, sunU };
+  g.position.copy(p); g.scale.setScalar(1e-3); roomG.add(g); objs.push(o);
+  if (g.userData.moons) g.userData.moons.visible = true;
+  if (id === 'sun') { o.glow = floorGlow(); roomG.add(o.glow); }
+  return o;
+}
+function removeObj(o) { if (tidal.H === o) { tidal.H = null; endTidal(); } gone = gone.filter(x => x !== o); roomG.remove(o.g); if (o.glow) roomG.remove(o.glow); objs.splice(objs.indexOf(o), 1); if (sel === o) select(null); }
+const fwd = new V3(), cp = new V3();
+function ahead(d, flat) { camera.getWorldPosition(cp); camera.getWorldDirection(fwd); if (flat) { fwd.y = 0; fwd.normalize(); } return cp.clone().addScaledVector(fwd, d); }
+
+/* ---------- układ słoneczny ---------- */
+const sysSun = { value: new V3() }, sys = {}, tmp = new V3();
+for (const b of [byId.sun, ...PLANETS]) {
+  const g = makeBody(b.id, sysSun), o = { id: b.id, g, sys: true };
+  sysIn.add(g); sys[b.id] = o;
+  if (b.el) {
+    o.au = []; for (let i = 0; i <= 256; i++) o.au.push(helio(b, 0, new V3(), i / 256 * Math.PI * 2));
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(257 * 3), 3));
+    o.line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: b.color, transparent: true, opacity: .55, depthWrite: false })); o.line.frustumCulled = false; sysIn.add(o.line);
+  }
+}
+const sysGlow = floorGlow(); sysGlow.visible = false; scene.add(sysGlow);
+sys.hole = { id: 'hole', g: makeBody('hole', sysSun), sys: true }; sys.hole.g.visible = false; sysIn.add(sys.hole.g);
+const SMALL = { sun: .115, mercury: .017, venus: .027, earth: .029, mars: .022, jupiter: .066, saturn: .054, uranus: .04, neptune: .039 };
+const squash = v => { const r = v.length(); return v.multiplyScalar(.36 * Math.pow(r, .36) / r); }; // ściśnięte odległości modelu
+const MAG = { .1: [1000, 20], 1: [1000, 20], 10: [100, 10] };
+function mapAU(v) { return mode === 'real' ? v.multiplyScalar(S.au) : squash(v); }
+function sysRadius(id) {
+  if (mode !== 'real') return SMALL[id];
+  const m = S.real ? 1 : MAG[S.au][id === 'sun' ? 1 : 0]; return byId[id].R / AU_KM * S.au * m;
+}
+function layoutSystem() {
+  for (const b of PLANETS) {
+    const a = sys[b.id].line.geometry.attributes.position;
+    sys[b.id].au.forEach((p, i) => { mapAU(tmp.copy(p)); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true;
+  }
+  for (const b of PLANETS) { const m = sys[b.id].g.userData.moons; m.visible = mode === 'system'; m.scale.setScalar(.8); }
+  sysIn.rotation.x = mode === 'real' ? 0 : .12;
+}
+
+/* ---------- tryby ---------- */
+function setMode(m) {
+  restore(true); select(null); mode = m; document.body.dataset.mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+  roomG.visible = m === 'room' || m === 'intro'; sysG.visible = m === 'system' || m === 'real'; shared.uAmb.value = m === 'room' ? .13 : .16;
+  simT = Date.now(); S.speed = m === 'real' ? 1 : 4; $('#info').open = m !== 'room';
+  if (sysG.visible) {
+    layoutSystem(); sysG.scale.setScalar(m === 'system' ? S.scale : 1); centre();
+    if (m === 'real' && !load('ix-kosmos-set').seenReal) { S.seenReal = 1; toast('Każda planeta stoi w prawdziwej proporcji odległości i tam, gdzie jest dzisiaj. Przejdź się do niej.'); }
+  }
+  studioView(); ui(); save();
+}
+function centre() {
+  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); }
+  else sysG.position.set(0, 1.15, -.3);
+}
+function studioView() {
+  if (!controls) return;
+  const real = mode === 'real', z = real ? S.au * 12 : 0;
+  if (mode === 'intro') { camera.position.set(0, 1.75, 2.3); controls.target.set(0, 1.42, 0); }
+  else if (real) { camera.position.set(z * .12, 1.15 + Math.max(z * .42, .3), Math.max(z * .62, .9)); controls.target.copy(sysG.position); }
+  else { camera.position.set(0, 1.55, 2.35); controls.target.set(0, 1.2, -.3); }
+  controls.maxDistance = real ? S.au * 90 : 2.6; controls.minDistance = .15; controls.update(); studioBg();
+}
+function studioBg() { const room = S.bg === 'room' && mode !== 'intro' && !(mode === 'real' && S.au >= 1); bgRoom.visible = !ar && room; bgSky.visible = !ar && !room; dim.visible = !!ar || room; }
+
+/* ---------- wybór i panel ---------- */
+function select(o) {
+  sel = o; carry = false; $('#info').open = !!o?.sys; if (o?.id) $('#more').open = false; ui();
+}
+function ui() {
+  const b = sel && byId[sel.id], own = sel && !sel.sys;
+  $('#card').hidden = !b; document.body.classList.toggle('has-sel', !!b);
+  if (b) {
+    $('#name').textContent = b.name; $('#note').textContent = b.note;
+    $('#facts').replaceChildren(...b.facts.map(([k, v]) => { const d = document.createElement('div'), t = document.createElement('dt'), x = document.createElement('dd'); t.textContent = k; x.textContent = v; d.append(t, x); return d; }));
+    $('#own').hidden = !own; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? 'Postaw tutaj' : 'Weź do ręki';
+    if (own) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
+  }
+  $('#nova').hidden = !(sel?.id === 'sun') || !!nova; $('#undo').hidden = !(nova || cr.want > 0);
+  $('#rip').hidden = !!nova || cr.want > 0;
+  const run = tidal.running; $('#act').hidden = !!sel || run || !victims().length; $('#slow').hidden = !run; $('#slow').textContent = slowmo < 1 ? 'Normalne tempo' : 'Zwolnij'; $('#back').hidden = !gone.length || !!sel;
+  $('#speedv').textContent = SPEEDS[S.speed][1]; $('#speed').value = S.speed;
+  $('#scale').value = Math.log(S.scale); $('#scalev').textContent = `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`;
+  document.querySelectorAll('#aus button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.au === S.au));
+  $('#truesize').checked = S.real;
+  const mg = MAG[S.au]; $('#aunote').textContent = `1 m = ${nf(149.6 / S.au, 0)} mln km. ` + (S.real ? `Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.` : `Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`);
+}
+const nf = (x, d) => x.toLocaleString('pl-PL', { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
+const metres = m => m >= 1 ? nf(m, 1) + ' m' : nf(m * 100, 0) + ' cm';
+function sizes() { if (!sel || sel.sys) return; camera.getWorldPosition(cp); $('#sizev').textContent = metres(sel.r * 2); $('#distv').textContent = metres(cp.distanceTo(sel.g.position)); }
+const SPEEDS = [[0, 'zatrzymany'], [1, 'na żywo'], [3600, '1 godz. / s'], [86400, '1 dzień / s'], [604800, '1 tydzień / s'], [2592000, '1 miesiąc / s'], [31557600, '1 rok / s']];
+let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
+
+/* ---------- supernowa i pękający pokój ---------- */
+let nova = null; const cr = { grow: 0, open: 0, want: 0 };
+function startNova() {
+  if (nova || sel?.id !== 'sun') return;
+  const o = sel, n = { t: 0, o, fired: false };
+  if (o.sys) { n.hole = sys.hole; n.r = sysRadius('sun') * 1.15; n.hole.g.position.set(0, 0, 0); }
+  else { n.hole = addObj('hole', o.g.position, clamp(o.r * .8, .03, 1)); n.hole.temp = true; n.r = n.hole.r; }
+  n.hole.hidden = true; n.hole.g.visible = false; nova = n; carry = false; select(null); boomSound();
+  setTimeout(() => toast('Naprawdę Słońce jest na to za lekkie: czarna dziura powstaje z gwiazd co najmniej 20 razy cięższych.', 8000), 9000);
+}
+function rip() { // samo pękanie, bez wybuchu
+  const p = ahead(2.2); p.y = clamp(p.y, .4, 2.2); openRoom(p); cr.want = 1; ui();
+}
+function openRoom(p) {
+  camera.getWorldPosition(cp); const u = cracks.userData.u; u.uEpi.value.copy(p);
+  cracks.position.set(ar ? cp.x : 0, H / 2, ar ? cp.z : 0);
+}
+/* ---------- rozrywanie planet ---------- */
+function victims() {
+  if (mode === 'system') return nova?.rdy ? Object.values(sys).filter(o => byId[o.id].el && !o.hidden) : [];
+  return mode === 'room' && (!nova || nova.rdy) && objs.some(o => o.id === 'hole' && !o.hidden) ? objs.filter(o => o.id !== 'hole' && !o.hidden) : [];
+}
+function startTidal() {
+  const v = victims(); if (!v.length || tidal.running) return; select(null);
+  const mid = v.reduce((a, o) => a.add(o.g.getWorldPosition(new V3())), new V3()).divideScalar(v.length);
+  const hs = mode === 'system' ? [sys.hole] : objs.filter(o => o.id === 'hole' && !o.hidden);
+  const H = hs.sort((a, b) => a.g.getWorldPosition(new V3()).distanceTo(mid) - b.g.getWorldPosition(new V3()).distanceTo(mid))[0];
+  scene.updateMatrixWorld(true); const items = [];
+  for (const o of v) {
+    const ud = o.g.userData, b = byId[o.id], sunU = o.sunU || { value: new V3(-3, 4.5, 4) };
+    const it = { node: ud.ball, r: ud.ball.getWorldScale(new V3()).x, tex: b.tex, ring: b.ring, emis: o.id === 'sun', sunU: { value: (mode === 'system' ? new V3(-3, 4.5, 4) : sunU.value.clone()) } }; items.push(it);
+    if (ud.moons?.visible) for (const m of ud.list) items.push({ node: m.g.userData.ball, r: m.g.userData.ball.getWorldScale(new V3()).x, tex: 'moon', tint: m.tint, moon: true, parent: it, sunU: it.sunU });
+  }
+  tidal.H = H; H.baseR ??= H.r || sysRadius('sun') * 1.15; const R = H.g.getWorldScale(new V3()).x;
+  tidal.start(items, { pos: H.g.getWorldPosition(new V3()), R, n: new V3(0, 1, 0).transformDirection(H.g.userData.axis.matrixWorld) });
+  for (const o of v) { o.hidden = true; o.g.visible = false; gone.push(o); } rumble(); ui();
+}
+function endTidal() {
+  const H = tidal.H; if (H) { H.g.userData.feed.value = 0; if (H.baseR) { if (H.r) H.r = H.baseR; delete H.baseR; } tidal.H = null; }
+  tidal.reset(); slowmo = 1; for (const o of gone) { o.hidden = false; o.g.visible = true; o.s = 0; } gone = []; wasRun = false; ui();
+}
+let wasRun = false;
+function tickTidal(dt) {
+  tidal.update(dt * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y);
+  const H = tidal.H; if (H) { H.g.userData.feed.value = Math.min(1.6, tidal.feed * 3);
+    const k = 1 + .18 * Math.min(1, tidal.eaten / (tidal.total || 1)); if (H.r) H.r = H.baseR * k; else if (nova) nova.r = H.baseR * k; }
+  if (wasRun !== tidal.running) { wasRun = tidal.running; if (!wasRun && gone.length) toast('Po wszystkim. Czarna dziura urosła, a po planetach zostało światło dysku.'); ui(); }
+}
+function rumble() {
+  if (!S.sound) return; try {
+    const A = boomSound.c ??= new (window.AudioContext || window.webkitAudioContext)(), t = A.currentTime; A.resume();
+    const b = A.createBuffer(1, A.sampleRate * 4, A.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) d[i] = (l += (Math.random() * 2 - 1 - l) * .02) * 6;
+    const n = A.createBufferSource(), g = A.createGain(); n.buffer = b; n.loop = true; g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.5, t + 5); g.gain.exponentialRampToValueAtTime(.001, t + 22); n.connect(g).connect(A.destination); n.start(t); n.stop(t + 22);
+  } catch {}
+}
+function restore(now) {
+  if (tidal.H) endTidal();
+  if (nova) {
+    const { o, hole } = nova; o.hidden = false; o.g.visible = true;
+    if (hole.sys) hole.g.visible = false; else removeObj(hole);
+    o.s = 0; if (o.g.userData.hot) o.g.userData.hot.value = 0; nova = null; burst.visible = boom.visible = false;
+  }
+  cr.want = 0; if (now) { cr.grow = cr.open = 0; cracks.visible = false; } ui();
+}
+function tickNova(dt) {
+  if (nova) {
+    const n = nova, { o, hole } = n; n.t += dt; const t = n.t, hot = o.g.userData.hot;
+    const base = o.sys ? sysRadius('sun') : o.r;
+    if (t < 3.1) {
+      const sw = 1 + .32 * smooth(0, 2.3, t) + .03 * Math.sin(t * t * 9) * smooth(.5, 2, t);
+      o.g.scale.setScalar(base * sw * (1 - .985 * smooth(2.45, 3.08, t) ** 2)); hot.value = smooth(1, 2.9, t);
+    } else {
+      if (!n.fired) {
+        n.fired = true; o.hidden = true; o.g.visible = false; hole.hidden = false; hole.g.visible = true;
+        const p = o.g.getWorldPosition(new V3()), k = o.sys ? 1 : clamp(o.r / .24, .5, 2);
+        burst.position.copy(p); burst.scale.setScalar(k); boom.position.copy(p); boom.scale.setScalar(k); burst.visible = boom.visible = true; openRoom(p); ui();
+      }
+      const a = t - 3.1; if (hole.sys || t < 8) hole.g.scale.setScalar(Math.max(n.r * smooth(.5, 4, a), 1e-3)); hole.g.userData.disk.value = smooth(1, 5, a);
+      burst.userData.u.uP.value = a; if (a > 15) burst.visible = false;
+      boom.material.uniforms.uI.value = 1.5 * Math.exp(-a * 1.9); if (a > 4) boom.visible = false;
+      if (a > 3.2) cr.want = 1; if (!n.rdy && a > 4) { n.rdy = true; ui(); }
+    }
+  }
+  if (cr.want) { cracks.visible = true; cr.grow = Math.min(1, cr.grow + dt / 5.5); if (cr.grow > .55) cr.open = Math.min(1, cr.open + dt / 9); }
+  else { cr.open = Math.max(0, cr.open - dt / 2.2); if (cr.open < .3) cr.grow = Math.max(0, cr.grow - dt / 1.6); if (cr.grow <= 0) cracks.visible = false; }
+  const u = cracks.userData.u; u.uGrow.value = cr.grow; u.uOpen.value = cr.open;
+}
+function boomSound() {
+  if (!S.sound) return;
+  try {
+    const A = boomSound.c ??= new (window.AudioContext || window.webkitAudioContext)(), t = A.currentTime, out = A.createGain(); A.resume(); out.gain.value = .5; out.connect(A.destination);
+    const o = A.createOscillator(), g = A.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(48, t); o.frequency.exponentialRampToValueAtTime(190, t + 3); o.frequency.exponentialRampToValueAtTime(30, t + 5);
+    g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.35, t + 2.8); g.gain.setValueAtTime(.9, t + 3.1); g.gain.exponentialRampToValueAtTime(.001, t + 8); o.connect(g).connect(out); o.start(t); o.stop(t + 8);
+    const b = A.createBuffer(1, A.sampleRate * 7, A.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const n = A.createBufferSource(), f = A.createBiquadFilter(), h = A.createGain(); n.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(2600, t + 3.1); f.frequency.exponentialRampToValueAtTime(60, t + 9);
+    h.gain.setValueAtTime(.8, t + 3.1); h.gain.exponentialRampToValueAtTime(.001, t + 10); n.connect(f).connect(h).connect(out); n.start(t + 3.1);
+  } catch {}
+}
+
+/* ---------- pętla ---------- */
+const lbl = {}; const labelsEl = $('#labels');
+function active() { return mode === 'room' ? objs : mode === 'intro' ? [] : Object.values(sys); }
+function tick(now) {
+  const dt = Math.min(.1, last ? (now - last) / 1000 : .016); last = now; clock += dt; shared.uT.value = clock;
+  if (controls) controls.update(); camera.updateMatrixWorld();
+  if (roomG.visible) {
+    if (carry && sel && !sel.sys) { const p = ahead(Math.exp(+$('#dist').value)); sel.g.position.lerp(p, 1 - Math.exp(-dt * 11)); }
+    const suns = objs.filter(o => o.id === 'sun' && !o.hidden);
+    for (const o of objs) {
+      if (nova && (o === nova.o || o === nova.hole)) { if (o.glow) o.glow.visible = !nova.fired && !o.hidden; if (o === nova.o || !nova.fired) continue; if (nova.t < 8) continue; o.r = o.baseR ? o.r : nova.r; }
+      o.s += (o.r - o.s) * (1 - Math.exp(-dt * 9)); o.g.scale.setScalar(Math.max(o.s, 1e-3));
+      let best = null, bd = 1e9; for (const s of suns) { const d = s.g.position.distanceTo(o.g.position); if (d < bd) { bd = d; best = s; } }
+      tmp.copy(best ? best.g.position : cp.set(-3, 4.5, 4)); o.sunU.value.lerp(tmp, 1 - Math.exp(-dt * 5));
+      if (o.glow) { o.glow.visible = !o.hidden; o.glow.position.set(o.g.position.x, .002, o.g.position.z); o.glow.scale.setScalar(o.r * 14 + 1); o.glow.material.uniforms.uI.value = .55 / (1 + o.g.position.y * .7); }
+      o.g.updateMatrixWorld(true); o.g.userData.tick(dt, clock);
+    }
+  }
+  if (sysG.visible) {
+    simT += dt * 1000 * SPEEDS[S.speed][0]; if (Math.abs(simT) > 6e12) simT = Date.now();
+    sysG.updateMatrixWorld(true); sysIn.getWorldPosition(sysSun.value);
+    for (const o of Object.values(sys)) {
+      if (o.id === 'hole') continue;
+      if (o.line) { mapAU(helio(byId[o.id], simT, o.g.position)); o.line.visible = S.orbits && !gone.length; }
+      if (!(nova && o === nova.o)) o.g.scale.setScalar(sysRadius(o.id));
+      o.g.updateMatrixWorld(true); o.g.userData.tick(dt * (S.speed ? 1 : 0), clock);
+    }
+    sysGlow.visible = mode === 'system' && !nova?.fired; sysGlow.position.set(sysG.position.x, .002, sysG.position.z); sysGlow.scale.setScalar(2.6 * S.scale);
+    const d = new Date(simT); $('#date').textContent = d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+  } else sysGlow.visible = false;
+  tickNova(dt); tickTidal(dt); dim.material.uniforms.uA.value = ar ? S.dim + (nova ? .15 * smooth(0, 3, nova.t) : 0) : S.bg === 'room' ? S.dim : 0;
+  if (sel && !sel.sys && !busy) sizes();
+  labels();
+}
+const box = new V3();
+function labels() {
+  const W = innerWidth, Hh = innerHeight, list = [];
+  if (S.labels && mode !== 'intro') for (const o of active()) {
+    if (o.hidden || !o.g.visible || (mode === 'room' && o.id === 'hole' && nova)) continue;
+    o.g.getWorldPosition(box); camera.getWorldPosition(cp); const d = cp.distanceTo(box), r = o.g.getWorldScale(tmp).x;
+    const h = r / Math.tan(Math.atan(1 / camera.projectionMatrix.elements[5])) / d * Hh / 2; box.project(camera);
+    if (box.z > 1 || box.z < -1 || Math.abs(box.x) > 1.1 || Math.abs(box.y) > 1.1) continue;
+    list.push({ o, d, x: (box.x + 1) * W / 2, y: (1 - box.y) * Hh / 2 - Math.min(h * (o.id === 'hole' ? 1.8 : 1.15), Hh * .4) - 8 });
+  }
+  list.sort((a, b) => b.y - a.y);
+  const put = [], seen = new Set();
+  for (const l of list) {
+    for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < 74 && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
+    put.push(l); const key = l.o.key ??= THREE.MathUtils.generateUUID(); seen.add(key);
+    let e = lbl[key]; if (!e) { e = lbl[key] = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); labelsEl.append(e); }
+    e.firstChild.textContent = byId[l.o.id].name; e.lastChild.textContent = metres(l.d); e.style.transform = `translate(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px) translate(-50%,-100%)`;
+  }
+  for (const k in lbl) if (!seen.has(k)) { lbl[k].remove(); delete lbl[k]; }
+}
+let slow = 0, frames = 0;
+function draw() {
+  renderer.render(scene, camera);
+  if (wantShot) { wantShot = false; renderer.domElement.toBlob(sharePhoto, 'image/jpeg', .92); }
+}
+let lastN = 0;
+function adapt(now) { // przy małej liczbie klatek uprość śledzenie promieni
+  if (lastN) { const d = now - lastN; if (d < 200) { slow = slow * .95 + d * .05; frames++; } } lastN = now;
+  if (frames > 50) { if (slow > 40 && screen.uSteps.value > 45) { screen.uSteps.value -= 15; frames = 0; } else if (slow > 45 && controls && px > .75) { px = Math.max(.75, px * .8); resize(); frames = 0; } }
+}
+async function sharePhoto(blob) {
+  if (!blob) return; const f = new File([blob], `kosmos-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  try { if (navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ---------- renderer ---------- */
+let px = Math.min(devicePixelRatio, 1.75);
+function setupRenderer(canvas, context) {
+  renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.autoClear = false; cracks.userData.u.uCr.value = bakeCracks(renderer);
+}
+function sized(w, h) {
+  screen.uBg.value?.dispose(); const t = screen.uBg.value = new THREE.FramebufferTexture(w, h); t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  screen.uRes.value.set(w, h); burst.userData.u.uAsp.value = w / h;
+}
+function resize() {
+  if (ar) return; const w = innerWidth, h = innerHeight; renderer.setPixelRatio(px); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.fov = w < h ? 68 : 52; camera.updateProjectionMatrix(); sized(renderer.domElement.width, renderer.domElement.height);
+}
+function studio() {
+  setupRenderer($('#c3d')); controls = new OrbitControls(camera, $('#c3d')); controls.enableDamping = true; controls.enablePan = false; controls.maxPolarAngle = 1.75;
+  resize(); addEventListener('resize', resize); live = true;
+  renderer.setAnimationLoop(t => { if (!live) return; adapt(t); tick(t); renderer.clear(); draw(); });
+}
+
+/* ---------- AR ---------- */
+async function goAR() {
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Uruchamiam…'; $('#err').textContent = '';
+  try {
+    const m = askMotion(); loadEngine(); await m;
+    const cv = $('#car'); let first = true, okCam = false;
+    const guard = setTimeout(() => { if (first) fail(new Error('Aparat nie wystartował. Sprawdź, czy strona ma do niego dostęp, i odśwież ją.')); }, 30000);
+    const fail = e => { clearTimeout(guard); console.error(e); $('#err').textContent = e?.message || 'AR nie działa na tym urządzeniu. Zostaje podgląd 3D.'; btn.disabled = false; btn.textContent = 'Spróbuj ponownie'; };
+    ar = null;
+    const api = await startAR({ canvas: cv,
+      onStart(gl, w, h) {
+        clearTimeout(guard); live = false; renderer.setAnimationLoop(null); renderer.dispose(); controls.dispose(); controls = null; $('#c3d').remove(); cv.hidden = false;
+        setupRenderer(cv, gl); renderer.setPixelRatio(1); renderer.setSize(w, h, false); sized(w, h);
+        camera.matrixAutoUpdate = true; ar = api || {}; px = 1; last = 0; studioBg();
+      },
+      onFrame(r) {
+        if (!renderer || !ar) return;
+        camera.position.copy(r.position); camera.quaternion.copy(r.rotation);
+        const e = camera.projectionMatrix.elements; for (let i = 0; i < 16; i++) e[i] = r.intrinsics[i];
+        const n = .02, f = 3000; e[10] = -(f + n) / (f - n); e[14] = -2 * f * n / (f - n); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        camera.updateMatrixWorld(true);
+        if (first) { first = false; enter(); if (!objs.length) starter(); toast('Poruszaj powoli urządzeniem, żeby AR rozpoznał pokój. Najlepiej skieruj je chwilę na podłogę.'); }
+        const t = performance.now(); adapt(t); tick(t);
+      },
+      onRender() { if (!renderer || !ar || first) return; renderer.resetState(); renderer.clearDepth(); draw(); renderer.resetState(); },
+      onSize(w, h) { if (!ar) return; renderer.setSize(w, h, false); sized(w, h); },
+      onStatus(s) { if (s === 'failed') fail(new Error('Brak dostępu do aparatu. Zezwól na niego w ustawieniach przeglądarki i odśwież stronę.')); },
+      onError(e) { if (first) fail(e); else console.error(e); },
+    });
+    if (ar) ar = api;
+  } catch (e) { $('#err').textContent = e.message; btn.disabled = false; btn.textContent = 'Spróbuj ponownie'; }
+}
+function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); for (const o of s.o || []) if (byId[o.id] && !(o.id === 'hole' && !o.r)) addObj(o.id, new V3(...o.p), o.r); }
+function starter() {
+  const p = (x, y, z) => { const v = ahead(2, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
+  addObj('sun', p(-.24, 1.42, .3)); addObj('earth', p(.2, 1.12, -.35)); addObj('saturn', p(.5, 1.72, .7)); save();
+}
+
+/* ---------- dotyk ---------- */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(), ptr = new Map(), nd = new THREE.Vector2(); let drag = null, busy = false, pinch = 0, moved = 0;
+function castFrom(e) { nd.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(nd, camera); }
+function pick(e) {
+  castFrom(e); camera.getWorldPosition(cp); let best = null, bs = 1e9;
+  for (const o of active()) {
+    if (o.hidden || !o.g.visible) continue; const c = o.g.getWorldPosition(new V3()), r = o.g.getWorldScale(tmp).x * (o.id === 'hole' ? 1.6 : 1), d = c.distanceTo(cp);
+    if (c.clone().sub(cp).dot(ray.ray.direction) < 0) continue;
+    const off = ray.ray.distanceToPoint(c) / d - r / d; if (off < .045) { const s = off < 0 ? d : d + 100 + off * 1000; if (s < bs) { bs = s; best = o; } }
+  }
+  return best;
+}
+function down(e) {
+  if (mode === 'intro') return; ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
+  if (ptr.size === 1) {
+    const o = pick(e); down.o = o;
+    if (o && !tidal.running && (!o.sys || o.id === 'sun' || o.id === 'hole') && !carry) {
+      const tgt = o.sys ? sysG : o.g; plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(fwd), tgt.position);
+      castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) drag = { o, tgt, off: tgt.position.clone().sub(h) };
+    }
+    if (controls) controls.enabled = !drag;
+  } else if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = drag && controls ? drag : null; }
+}
+function move(e) {
+  if (!ptr.has(e.pointerId)) return; const p = ptr.get(e.pointerId); moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptr.size === 2) {
+    const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), k = d / (pinch || d); pinch = d;
+    if (controls && !drag) return;
+    if (mode === 'room' && sel && !sel.sys) { sel.r = clamp(sel.r * k, .02, 1.5); $('#size').value = Math.log(sel.r); }
+    else if (mode === 'system') { S.scale = clamp(S.scale * k, .3, 4); sysG.scale.setScalar(S.scale); ui(); }
+  } else if (drag && moved > 6 && !(nova && drag.o === nova.o && !nova.fired)) {
+    castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) { drag.tgt.position.copy(h.add(drag.off)); if (cracks.visible && nova) burst.position.copy(drag.o.g.getWorldPosition(tmp)); }
+  }
+}
+function up(e) {
+  if (!ptr.delete(e.pointerId)) return; if (ptr.size) return;
+  if (moved < 9 && e.type === 'pointerup') { if (!carry) select(down.o || null); } else if (drag && !drag.o.sys && sel !== drag.o) select(drag.o);
+  drag = null; if (controls) controls.enabled = true; save();
+}
+for (const c of [$('#c3d'), $('#car')]) { c.addEventListener('pointerdown', down, true); }
+addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+for (const t of ['gesturestart', 'touchmove']) document.addEventListener(t, e => { if (!e.target.closest?.('.scroll,input')) e.preventDefault(); }, { passive: false });
+
+/* ---------- przyciski ---------- */
+$('#shelf').append(...BODIES.map(b => {
+  const x = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span'); s.textContent = b.name; i.className = 'p-' + b.id;
+  if (b.tex) i.style.backgroundImage = `radial-gradient(circle at 34% 30%,#fff3 0,#0000 45%,#000b 100%),url(textures/${b.tex}.jpg)`;
+  x.append(i, s); x.onclick = () => {
+    if (objs.length >= 24) return toast('To już 24 obiekty. Usuń któryś, żeby dodać następny.');
+    const d = b.id === 'hole' ? 1.9 : 1.3, p = ahead(controls ? camera.position.distanceTo(controls.target) * .8 : d); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
+    select(addObj(b.id, p)); save(); if (b.id === 'hole' && objs.length > 1) toast('Zamknij kartę i naciśnij „Działaj”, a czarna dziura rozerwie wszystko dookoła.');
+  }; return x;
+}));
+$('#modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m && m !== mode) setMode(m); };
+$('#size').oninput = e => { if (sel) { sel.r = Math.exp(+e.target.value); sizes(); } };
+$('#dist').oninput = e => { if (!sel || carry) return; camera.getWorldPosition(cp); const d = sel.g.position.clone().sub(cp).normalize(); sel.g.position.copy(cp).addScaledVector(d, Math.exp(+e.target.value)); if (sel.g.position.y < .05) sel.g.position.y = .05; };
+for (const i of document.querySelectorAll('input[type=range]')) { i.addEventListener('pointerdown', () => busy = true); i.addEventListener('change', () => { busy = false; save(); }); }
+$('#carry').onclick = () => { carry = !carry; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };
+$('#del').onclick = () => { if (nova && (sel === nova.o || sel === nova.hole)) restore(); else if (sel) removeObj(sel); save(); };
+$('#close').onclick = () => select(null);
+$('#act').onclick = startTidal; $('#slow').onclick = () => { slowmo = slowmo < 1 ? 1 : .25; ui(); }; $('#back').onclick = endTidal;
+$('#nova').onclick = startNova; $('#rip').onclick = rip; $('#undo').onclick = () => restore();
+$('#speed').oninput = e => { S.speed = +e.target.value; ui(); save(); };
+$('#today').onclick = () => { simT = Date.now(); S.speed = 1; ui(); save(); };
+$('#scale').oninput = e => { S.scale = Math.exp(+e.target.value); sysG.scale.setScalar(S.scale); ui(); };
+$('#aus').onclick = e => { const a = e.target.closest('button')?.dataset.au; if (a) { S.au = +a; layoutSystem(); studioView(); ui(); save(); } };
+$('#truesize').onchange = e => { S.real = e.target.checked; ui(); save(); };
+$('#centre').onclick = () => { if (mode !== 'room') centre(); else if (ar) { ar.recenter?.(); } studioView(); };
+$('#shot').onclick = () => wantShot = true;
+$('#exit').onclick = () => location.reload();
+$('#clear').onclick = () => { restore(true); objs.slice().forEach(removeObj); $('#more').open = false; save(); };
+$('#dim').value = S.dim; $('#dim').oninput = e => { S.dim = +e.target.value; save(); };
+for (const k of ['labels', 'orbits', 'sound']) { const c = $('#o-' + k); c.checked = S[k]; c.onchange = () => { S[k] = c.checked; save(); }; }
+$('#o-bg').checked = S.bg === 'sky'; $('#o-bg').onchange = e => { S.bg = e.target.checked ? 'sky' : 'room'; studioBg(); save(); };
+$('#go').onclick = goAR;
+$('#try').onclick = () => { enter(); if (!objs.length) starter(); $('#bgrow').hidden = false; };
+
+/* ---------- start ---------- */
+if (window.top !== window) $('#shot').hidden = $('#arlic').hidden = true;
+if (!arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); $('#err').textContent = window.top !== window ? 'To okno pozwala tylko na podgląd 3D. AR działa po otwarciu aplikacji pod jej własnym adresem.' : 'Ta przeglądarka nie daje dostępu do aparatu. Otwórz stronę przez https w Safari albo Chrome.'; }
+else if (isMobile()) loadEngine().catch(() => {});
+else $('#err').textContent = 'AR otwórz na telefonie lub tablecie. Tutaj obejrzysz podgląd 3D.';
+studio(); setMode('intro');
+{ const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
+window.kosmos = { S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, rip, restore, cr, screen, addObj, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };

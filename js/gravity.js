@@ -72,7 +72,7 @@ export class Gravity {
 
   tick(dt, now, held, busy) {
     this.t = (this.t || 0) + dt; this.now = now; const L = this.objs.filter(o => !o.hidden && o.s > o.r * .5 && (solid(o) || o.k === 'hole'));
-    if (this.on && !busy) {
+    if (this.on && !this.rest && !busy) { // rest: obiekty tylko ułożone obok siebie, siły czekają na pierwszy ruch
       if (this.free) this.move(L, dt, held);
       for (const o of L) { this.moons(o, L, dt); if (o.k !== 'hole' && o.k !== 'star') this.climate(o, L, dt); }
       this.tides(L, dt, held);

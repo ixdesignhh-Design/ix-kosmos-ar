@@ -1,6 +1,6 @@
 // AR w przeglądarce: silnik 8th Wall (działa także w Safari na iPhonie i iPadzie).
 import { T } from './lang.js';
-import { Pose, gyro } from './pose.js';
+import { Pose, Steady, gyro } from './pose.js';
 import { Quaternion, Vector3 } from 'three';
 let ready;
 export const arPossible = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && window.top === window;
@@ -29,7 +29,7 @@ export async function startAR({ canvas, onStart, onFrame, onRender, onSize, onSt
   const XR8 = await loadEngine();
   if (XR8.loadChunk) await XR8.loadChunk('slam');
   XR8.XrController.configure({ disableWorldTracking: false, scale: 'responsive', enableLighting: false });
-  const pose = new Pose(), sensor = gyro(), rq = new Quaternion(), rp = new Vector3(); let lastT = 0, st = 'LIMITED', why = 'INITIALIZING', wasOk = false, quality = 1;
+  const pose = new Pose(), steady = new Steady(), sensor = gyro(), rq = new Quaternion(), rp = new Vector3(); let lastT = 0, st = 'LIMITED', why = 'INITIALIZING', wasOk = false, quality = 1;
   const size = () => {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio, 1280 / Math.max(w, h)) * quality;
     const cw = Math.round(w * k), ch = Math.round(h * k);
@@ -46,8 +46,8 @@ export async function startAR({ canvas, onStart, onFrame, onRender, onSize, onSt
         onStart(GLctx, canvasWidth, canvasHeight);
       },
       onUpdate: ({ processCpuResult }) => { size(); const r = processCpuResult?.reality; if (!r?.rotation) return;
-        const t = performance.now(), dt = Math.min(.2, lastT ? (t - lastT) / 1000 : .033); lastT = t; rq.copy(r.rotation).normalize(); rp.copy(r.position);
-        pose.update(rq, rp, sensor(), dt, wasOk && why === 'RELOCALIZING' && st !== 'NORMAL'); pose.out(rq, rp);
+        const t = performance.now(), dt = Math.min(.2, lastT ? (t - lastT) / 1000 : .033); lastT = t; rq.copy(r.rotation).normalize(); rp.copy(r.position); const g = sensor();
+        pose.update(rq, rp, g, dt, wasOk && why === 'RELOCALIZING' && st !== 'NORMAL'); pose.out(rq, rp); steady.step(rq, rp, g, Math.max(dt, .004));
         onFrame({ rotation: rq, position: rp, intrinsics: r.intrinsics, lost: pose.lost, status: st, reason: why, wasOk }); },
       onRender,
       onCanvasSizeChange: ({ canvasWidth, canvasHeight }) => onSize(canvasWidth, canvasHeight),
@@ -58,5 +58,5 @@ export async function startAR({ canvas, onStart, onFrame, onRender, onSize, onSt
   ]);
   XR8.run({ canvas, webgl2: true, allowedDevices: XR8.XrConfig.device().ANY, cameraConfig: { direction: XR8.XrConfig.camera().BACK },
     glContextConfig: { alpha: true, antialias: true, powerPreference: 'high-performance' } });
-  return { pose, quality: q => { quality = q; }, recenter: () => { pose.first = true; pose.Oq.identity(); pose.Ot.set(0, 0, 0); pose.lost = false; pose.fix.identity(); XR8.XrController.recenter(); }, old: () => XR8.XrController.recenter(), stop: () => XR8.stop() };
+  return { pose, quality: q => { quality = q; }, recenter: () => { steady.reset(); pose.reset(); XR8.XrController.recenter(); }, old: () => XR8.XrController.recenter(), stop: () => XR8.stop() };
 }

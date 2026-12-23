@@ -26,7 +26,7 @@ export const DICT = {
   'Zrób zdjęcie': ['Foto machen', 'Take a photo'],
   'Otwórz kosmos w ścianach': ['Weltraum in den Wänden öffnen', 'Open space in the walls'],
   'Napraw pokój': ['Zimmer reparieren', 'Repair the room'],
-  'Wyśrodkuj przede mną': ['Vor mir zentrieren', 'Centre in front of me'],
+  'Zmieść wszystko przede mną': ['Alles vor mir ins Bild holen', 'Fit everything in front of me'],
   'Siatka grawitacji': ['Gravitationsgitter', 'Gravity grid'],
   'Ustawienia': ['Einstellungen', 'Settings'],
   'Przyciemnienie pokoju': ['Zimmer abdunkeln', 'Darken the room'],

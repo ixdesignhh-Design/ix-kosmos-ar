@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s), V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const S = Object.assign({ dim: .35, labels: true, orbits: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
 function load(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
-function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ o: objs.filter(o => !o.temp).map(o => ({ id: o.id, y: o.k === 'con' ? o.g.rotation.y : undefined, p: (o.back?.p || o.home || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
+function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ rest: !!grav.rest, o: objs.filter(o => !o.temp).map(o => ({ id: o.id, y: o.k === 'con' ? o.g.rotation.y : undefined, p: (o.back?.p || o.home || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
 
 /* ---------- scena ---------- */
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .02, 3000);
@@ -39,6 +39,62 @@ const grav = new Gravity(roomG, objs, t => toast(t, 7000)); grav.changed = () =>
 function removeObj(o) { grav.forget(o); if (tHoles.includes(o)) endTidal(); gone = gone.filter(x => x !== o); roomG.remove(o.g); if (o.glow) roomG.remove(o.glow); objs.splice(objs.indexOf(o), 1); if (sel === o) select(null); }
 const fwd = new V3(), cp = new V3();
 function ahead(d, flat) { camera.getWorldPosition(cp); camera.getWorldDirection(fwd); if (flat) { fwd.y = 0; fwd.normalize(); } return cp.clone().addScaledVector(fwd, d); }
+
+/* ---------- mieszczenie w kadrze ---------- */
+// Ile promieni zajmuje obiekt razem z pierścieniem, księżycami albo dyskiem (z zapasem na siły pływowe).
+const ext = o => o.k === 'neb' || o.k === 'con' ? 1.05 : o.k === 'hole' ? 2.6 : o.k === 'star' ? 1.35 : Math.max(1.95, byId[o.id].ring === 1 ? 2.3 : 0, ...(o.g.userData.list || []).map(m => m.d + m.r));
+// Wolna część ekranu między przyciskami, jako nachylenia promieni kamery.
+function view() {
+  const e = camera.projectionMatrix.elements, W = innerWidth, Hh = innerHeight, top = $('.top').getBoundingClientRect(), dock = $('.dock').getBoundingClientRect(), side = $('.side').getBoundingClientRect();
+  const x = c => (c / W * 2 - 1 + e[8]) / e[0], y = c => (1 - c / Hh * 2 + e[9]) / e[5], r = W - side.left + 4;
+  return { x0: x(r * .35), x1: x(W - r), y0: y((dock.height ? dock.top : Hh) - 10), y1: y((top.height ? top.bottom : 0) + 38) };
+}
+const FAR = 2;
+// Płaszczyzna przed kamerą; przy mocnym pochyleniu telefonu nie schodzi pod podłogę ani pod sufit.
+function facing() {
+  camera.getWorldPosition(cp); const f = camera.getWorldDirection(new V3()), pitch = clamp(Math.asin(clamp(f.y, -1, 1)), -.35, .35), up0 = new V3(0, 1, 0).applyQuaternion(camera.quaternion);
+  if (Math.abs(f.y) > .97) f.copy(up0).multiplyScalar(f.y < 0 ? 1 : -1); f.y = 0; f.normalize(); const s = new V3(-f.z, 0, f.x); f.multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
+  return { o: cp.clone(), f, s, u: new V3().crossVectors(s, f) };
+}
+const spot = (F, x, y, d) => F.o.clone().addScaledVector(F.f, d).addScaledVector(F.s, x * d).addScaledVector(F.u, y * d);
+const flat3 = (F, p) => { const v = p.clone().sub(F.o), z = v.dot(F.f); return { z, x: v.dot(F.s) / z, y: v.dot(F.u) / z }; };
+const seen = (F, V, o) => { const a = flat3(F, o.g.position); return a.z > .1 && a.x > V.x0 - .15 && a.x < V.x1 + .15 && a.y > V.y0 - .15 && a.y < V.y1 + .15; };
+// Miejsce na nowy obiekt: najbliżej środka, bez zasłaniania innych. null, gdy kadr jest pełny.
+function freeSpot(R, d) {
+  const F = facing(), V = view(), r = R / d, cx = (V.x0 + V.x1) / 2, cy = (V.y0 + V.y1) / 2, near = objs.filter(o => !o.hidden).map(o => { const a = flat3(F, o.g.position); return a.z > .1 && { ...a, r: o.r * ext(o) / a.z }; }).filter(Boolean); let best = null, bs = 1e9;
+  for (let i = 0; i <= 14; i++) for (let j = 0; j <= 20; j++) {
+    const x = V.x0 + r + (V.x1 - V.x0 - 2 * r) * i / 14, y = V.y0 + r + (V.y1 - V.y0 - 2 * r) * j / 20; if (V.x1 - V.x0 < 2 * r || V.y1 - V.y0 < 2 * r) return near.length ? null : spot(F, cx, cy, d);
+    const s = Math.hypot(x - cx, y - cy); if (s < bs && near.every(n => Math.hypot(n.x - x, n.y - y) > (n.r + r) * .95)) { const p = spot(F, x, y, d); if (p.y > .1) { bs = s; best = p; } }
+  }
+  return best;
+}
+const roomScale = () => { const q = objs.filter(o => !o.hidden).map(o => o.r / byId[o.id].r).sort((a, b) => a - b); return q.length ? Math.min(1, q[q.length >> 1]) : 1; };
+let fitBack = null; const blocked = () => nova || tidal.running || tHoles.length || grav.free || grav.lost.length;
+function fit(quiet, only) {
+  if (nova || tHoles.length || grav.dirty) restore(true);
+  const L = only || objs.filter(o => !o.hidden); if (!L.length) return;
+  const F = facing(), V = view(), was = L.map(o => [o, o.g.position.clone(), o.r]), w = (V.x1 - V.x0) * FAR, h = (V.y1 - V.y0) * FAR, max = Math.max(1, Math.min(...L.map(o => byId[o.id].r / o.r)));
+  // najpierw próba z zachowaniem ustawienia, potem rzędy; k = wspólna skala, więc proporcje zostają
+  const c = L.reduce((v, o) => v.add(o.g.position), new V3()).divideScalar(L.length), mid = spot(F, (V.x0 + V.x1) / 2, (V.y0 + V.y1) / 2, FAR);
+  const keep = k => { const P = L.map(o => o.g.position.clone().sub(c).multiplyScalar(k).add(mid)), low = Math.min(...P.map((p, i) => p.y - L[i].r * k)); if (low < .05) return null;
+    return P.every((p, i) => { const a = flat3(F, p), r = L[i].r * k * Math.min(ext(L[i]), 2.3) / a.z; return a.z > .6 && a.x - r > V.x0 && a.x + r < V.x1 && a.y - r > V.y0 && a.y + r < V.y1 && P.every((q, j) => { if (j <= i) return true; const b = flat3(F, q); return Math.hypot(a.x - b.x, a.y - b.y) > (L[i].r / a.z + L[j].r / b.z) * k * 1.3 && p.distanceTo(q) > (L[i].r * ext(L[i]) + L[j].r * ext(L[j])) * k * .8; }); }) ? P : null; };
+  const rows = k => { const R = []; let row = null, tot = 0; for (const o of L) { const r = o.r * ext(o) * k; if (2 * r > w) return null; if (!row || row.w + 2 * r > w) R.push(row = { w: 0, h: 0, l: [] }); row.l.push([o, row.w + r]); row.w += 2 * r; row.h = Math.max(row.h, 2 * r); }
+    for (const r of R) tot += r.h; if (tot > h) return null; const P = new Map(), gy = (h - tot) / (R.length + 1); let y = V.y1 * FAR - gy; for (const r of R) { const g = (w - r.w) / (r.l.length + 1); r.l.forEach(([o, x], i) => P.set(o, spot(F, (V.x0 * FAR + x + g * (i + 1)) / FAR, (y - r.h / 2) / FAR, FAR))); y -= r.h + gy; } return L.map(o => P.get(o)); };
+  let k = max, P = null; for (; k > max * .6 && !(P = keep(k)); k *= .95); const lined = !P; if (!P) for (k = max; k > .02 && !(P = rows(k)); k *= .97); if (!P) return;
+  const lift = Math.max(0, ...P.map((p, i) => .05 + L[i].r * k - p.y)); // nic pod podłogą
+  L.forEach((o, i) => { o.g.position.copy(P[i]); o.g.position.y += lift; o.r *= k; o.s *= k; if (o.k === 'con' || o.k === 'neb') o.g.rotation.y = Math.atan2(cp.x - P[i].x, cp.z - P[i].z); });
+  fitBack = { was, till: performance.now() + 6000, rest: grav.rest }; if (lined) { grav.reset(); grav.rest = true; } save();
+  if (!quiet) toast(T('Wszystko mieści się w kadrze. Kliknij ten przycisk jeszcze raz, żeby cofnąć.', 'Alles passt ins Bild. Tippen Sie noch einmal auf die Taste, um es rückgängig zu machen.', 'Everything fits in view. Tap the button again to undo.'));
+}
+function unfit() { if (!fitBack || performance.now() > fitBack.till) return false; for (const [o, p, r] of fitBack.was) if (objs.includes(o)) { o.g.position.copy(p); o.r = r; } grav.rest = fitBack.rest; fitBack = null; $('#toast').hidden = true; save(); return true; }
+// Dwa palce na pustym miejscu: cały pokój większy lub mniejszy
+function scaleRoom(k) {
+  const L = objs.filter(o => !o.hidden); if (!L.length || blocked()) return; fitBack = null;
+  k = clamp(k, .008 / Math.min(...L.map(o => o.r)), 1.5 / Math.max(...L.map(o => o.r))); const c = L.reduce((v, o) => v.add(o.g.position), new V3()).divideScalar(L.length);
+  for (const o of L) { o.g.position.sub(c).multiplyScalar(k).add(c); o.r *= k; o.s *= k; } const low = Math.min(...L.map(o => o.g.position.y - o.r)); if (low < .02) for (const o of L) o.g.position.y += .02 - low;
+}
+// Największa skala, przy której krąg o promieniu R w odległości d mieści się na szerokość ekranu
+const fitDisc = (R, d) => { const V = view(); return Math.min(1, d * Math.min(.75, Math.sin(Math.atan(Math.min(-V.x0, V.x1)))) / R); };
 
 /* ---------- układ słoneczny ---------- */
 const sysSun = { value: new V3() }, sys = {}, tmp = new V3();
@@ -79,7 +135,7 @@ function addGal(id) {
 
 /* ---------- tryby ---------- */
 function setMode(m) {
-  endInspect(); restore(true); select(null); $('#scl').hidden = true; mode = m; document.body.dataset.mode = m;
+  endInspect(); restore(true); select(null); $('#scl').hidden = $('#toast').hidden = true; fitBack = null; mode = m; document.body.dataset.mode = m;
   document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   roomG.visible = m === 'room' || m === 'intro'; sysG.visible = m === 'system' || m === 'real'; galG.visible = m === 'galaxy'; if (galG.visible) { gal.build(); galG.scale.setScalar(1); centre(); } shared.uAmb.value = m === 'room' ? .13 : .16;
   simT = Date.now(); S.speed = m === 'real' ? 1 : 4; $('#info').open = m !== 'room';
@@ -90,8 +146,8 @@ function setMode(m) {
   studioView(); ui(); save();
 }
 function centre() {
-  if (mode === 'galaxy') { if (ar) { const p = ahead(1.35, true); p.y = clamp(cp.y - .4, .5, 1.6); galG.position.copy(p); } else galG.position.set(0, 1.1, -.2); galG.rotation.x = .1; return; }
-  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); }
+  if (mode === 'galaxy') { if (ar) { const p = ahead(1.35, true); p.y = clamp(cp.y - .4, .5, 1.6); galG.position.copy(p); galG.scale.setScalar(clamp(fitDisc(.8, 1.35), .3, 1)); } else galG.position.set(0, 1.1, -.2); galG.rotation.x = .1; return; }
+  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); if (mode === 'system') { S.scale = clamp(Math.min(S.scale, fitDisc(1.28, 1.7)), .3, 4); sysG.scale.setScalar(S.scale); } }
   else sysG.position.set(0, 1.15, -.3);
 }
 function studioView() {
@@ -186,6 +242,7 @@ const canFree = () => mode === 'room' && !nova && !tidal.running && !objs.some(o
 function startTidal() {
   if (mode === 'galaxy') { if (gal.running) gal.running = false; else { select(null); gal.start(); if (gal.holes.length > 1) rumble(); else toast(T('Gwiazdy krążą teraz naprawdę: bliższe środka szybciej. Dodaj drugą czarną dziurę albo galaktykę, żeby zobaczyć zderzenie.', 'Die Sterne kreisen jetzt wirklich: je näher am Zentrum, desto schneller. Fügen Sie ein zweites Schwarzes Loch oder eine Galaxie hinzu, um eine Kollision zu sehen.', 'The stars are really orbiting now: faster the closer they are to the centre. Add a second black hole or a galaxy to see a collision.')); } return ui(); }
   if (grav.free) { grav.free = false; return ui(); }
+  grav.rest = false;
   if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(); toast(T('Planety krążą teraz według praw grawitacji. Złap którąś i przesuń, a zmienisz tory pozostałych.', 'Die Planeten kreisen jetzt nach den Gesetzen der Schwerkraft. Verschieben Sie einen, und die Bahnen der anderen ändern sich.', 'The planets now move by the laws of gravity. Grab one and move it to change the paths of the others.')); return ui(); }
   if (tidal.running || !canAct()) return; grav.free = false; select(null); const v = victims(); scene.updateMatrixWorld(true); const items = [];
   for (const o of v) {
@@ -358,10 +415,10 @@ function labels() {
   list.sort((a, b) => b.y - a.y);
   const put = [], seen = new Set();
   for (const l of list) {
-    for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < 74 && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
-    put.push(l); const key = l.o.key ??= THREE.MathUtils.generateUUID(); seen.add(key);
+    const y0 = l.y; for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < 74 && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
+    put.push(l); l.o.ly = (l.o.ly ?? l.y - y0) + (l.y - y0 - (l.o.ly ?? l.y - y0)) * .15; l.sy = y0 + l.o.ly; const key = l.o.key ??= THREE.MathUtils.generateUUID(); seen.add(key);
     let e = lbl[key]; if (!e) { e = lbl[key] = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); labelsEl.append(e); }
-    const nmT = l.o.name || byId[l.o.id].name, sbT = l.o.name ? l.o.sub : l.o.gal ? '' : metres(l.d); if (e.firstChild.textContent !== nmT) e.firstChild.textContent = nmT; if (e.lastChild.textContent !== sbT) e.lastChild.textContent = sbT; e.className = l.o.name ? 'st' : ''; e.style.transform = `translate(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px) translate(-50%,-100%)`;
+    const nmT = l.o.name || byId[l.o.id].name, sbT = l.o.name ? l.o.sub : l.o.gal ? '' : metres(l.d); if (e.firstChild.textContent !== nmT) e.firstChild.textContent = nmT; if (e.lastChild.textContent !== sbT) e.lastChild.textContent = sbT; e.className = l.o.name ? 'st' : ''; e.style.transform = `translate(${l.x.toFixed(1)}px,${l.sy.toFixed(1)}px) translate(-50%,-100%)`;
   }
   for (const k in lbl) if (!seen.has(k)) { lbl[k].remove(); delete lbl[k]; }
 }
@@ -423,7 +480,7 @@ async function goAR() {
         const e = camera.projectionMatrix.elements; for (let i = 0; i < 16; i++) e[i] = r.intrinsics[i];
         const n = .02, f = 3000; e[10] = -(f + n) / (f - n); e[14] = -2 * f * n / (f - n); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
         camera.updateMatrixWorld(true); trackHint(r);
-        if (first) { first = false; enter(); if (!objs.length) starter(); toast(T('Poruszaj powoli urządzeniem, żeby AR rozpoznał pokój. Najlepiej skieruj je chwilę na podłogę.', 'Bewegen Sie das Gerät langsam, damit AR das Zimmer erkennt. Am besten kurz auf den Boden richten.', 'Move the device slowly so that AR can recognise the room. Pointing it at the floor for a moment works best.')); }
+        if (first) { first = false; enter(); if (!objs.length) starter(); fit(true); fitBack = null; toast(T('Poruszaj powoli urządzeniem, żeby AR rozpoznał pokój. Najlepiej skieruj je chwilę na podłogę.', 'Bewegen Sie das Gerät langsam, damit AR das Zimmer erkennt. Am besten kurz auf den Boden richten.', 'Move the device slowly so that AR can recognise the room. Pointing it at the floor for a moment works best.')); }
         const t = performance.now(); adapt(t); tick(t);
       },
       onRender() { if (!renderer || !ar || first) return; renderer.resetState(); renderer.clearDepth(); draw(); renderer.resetState(); },
@@ -439,7 +496,7 @@ function trackHint(r) {
   const bad = r.lost || (r.wasOk && r.status !== 'NORMAL'); badT = bad ? badT + 1 : 0; const on = badT > 25 && !insp; if ($('#track').hidden === on) $('#track').hidden = !on;
   if (on) $('#track').textContent = r.reason === 'TOO_MUCH_MOTION' ? T('Za szybko. Ruszaj wolniej.', 'Zu schnell. Bewegen Sie sich langsamer.', 'Too fast. Move more slowly.') : r.reason === 'NOT_ENOUGH_TEXTURE' ? T('Za mało szczegółów. Skieruj na podłogę lub meble.', 'Zu wenig Details. Auf Boden oder Möbel richten.', 'Not enough detail. Point at the floor or furniture.') : T('Szukam pokoju. Wróć do miejsca, które już widać było.', 'Ich suche das Zimmer. Zurück zu einer Stelle, die schon zu sehen war.', 'Looking for the room. Go back to a spot that was already in view.');
 }
-function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); for (const o of s.o || []) if (byId[o.id] && !(o.k === 'hole' && !o.r)) { const n = addObj(o.id, new V3(...o.p), o.r); if (o.y !== undefined) n.g.rotation.y = o.y; } }
+function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); grav.rest = !!s.rest; for (const o of s.o || []) if (byId[o.id] && !(o.k === 'hole' && !o.r)) { const n = addObj(o.id, new V3(...o.p), o.r); if (o.y !== undefined) n.g.rotation.y = o.y; } }
 function starter() {
   const p = (x, y, z) => { const v = ahead(2.15, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
   addObj('sun', p(-.3, 1.5, .75)); addObj('earth', p(.2, 1.12, -.35)); addObj('saturn', p(.5, 1.72, .7)); save();
@@ -479,10 +536,11 @@ function move(e) {
   if (ptr.size === 2) {
     const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), k = d / (pinch || d); pinch = d;
     if (controls && !drag) return;
-    const q = sel || down.o; if (mode === 'room' && q && !q.sys) { q.r = clamp(q.r * k, .02, 1.5); if (q === sel) $('#size').value = Math.log(q.r); showScale(q); }
+    const q = sel || down.o; if (mode === 'room' && !q) scaleRoom(k); else if (mode === 'room' && !q.sys) { q.r = clamp(q.r * k, .02, 1.5); if (q === sel) $('#size').value = Math.log(q.r); showScale(q); }
     else if (mode === 'galaxy') galG.scale.setScalar(clamp(galG.scale.x * k, .3, 4));
     else if (mode === 'system') { S.scale = clamp(S.scale * k, .3, 4); sysG.scale.setScalar(S.scale); ui(); }
   } else if (drag && moved > 6 && !(nova && drag.o === nova.o && !nova.fired)) {
+    grav.rest = false;
     castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) { h.add(drag.off); if (drag.o.gal && !drag.o.main) { galG.worldToLocal(h); if (h.length() > 1.6) h.setLength(1.6); } drag.tgt.position.copy(h); if (cracks.visible && nova) burst.position.copy(drag.o.g.getWorldPosition(tmp)); }
   }
 }
@@ -522,9 +580,15 @@ function thumb(b) { // miniatura na półce
 function item(b, name, fn) { const x = document.createElement('button'), s = document.createElement('span'); s.textContent = name; x.append(thumb(b), s); x.onclick = fn; return x; }
 function place(b) {
   if (objs.length > (b.pair ? 22 : 23)) return toast(T('To już 24 obiekty. Usuń któryś, żeby dodać następny.', 'Das sind schon 24 Objekte. Entfernen Sie eins, um ein neues hinzuzufügen.', 'That is already 24 objects. Remove one to add another.'));
-  const d = b.k === 'planet' ? 1.3 : 1.9, p = ahead(controls ? camera.position.distanceTo(controls.target) * .8 : d); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
-  if (b.pair) { select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); return toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.')); }
-  select(null); addObj(b.id, p); save(); ui(); if (b.k === 'hole' && objs.length > 1) toast(T('Naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Tap “Go”. Several black holes will also circle each other until they merge.'));
+  const d = b.k === 'planet' ? 1.3 : 1.9, dist = controls ? camera.position.distanceTo(controls.target) * .8 : d;
+  if (!b.pair) { // wolne miejsce w kadrze; gdy go brak, to, co widać, zmniejsza się i układa razem z nowym obiektem
+    select(null); const r = b.r * roomScale(), o = addObj(b.id, ahead(dist), r); o.hidden = true; const p = freeSpot(r * ext(o), dist); o.hidden = false;
+    if (p) o.g.position.copy(p); else if (blocked()) o.g.position.y = clamp(o.g.position.y, .2, 2.6); else { const F = facing(), V = view(); fit(false, objs.filter(x => x === o || !x.hidden && seen(F, V, x))); }
+    if (o.k === 'con' || o.k === 'neb') { camera.getWorldPosition(cp); o.g.rotation.y = Math.atan2(cp.x - o.g.position.x, cp.z - o.g.position.z); }
+    save(); ui(); if (b.k === 'hole' && objs.length > 1) toast(T('Naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Tap “Go”. Several black holes will also circle each other until they merge.')); return;
+  }
+  const p = ahead(dist); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
+  select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.'));
 }
 // Ponowne kliknięcie kategorii zwija półkę; na niskim ekranie (telefon poziomo) półka startuje zwinięta.
 const low = matchMedia('(max-height:520px)'); let cat = 0;
@@ -534,10 +598,10 @@ function shelf(n) { cat = n; $('#shelf').replaceChildren(...CATS[n][1].map(b => 
 $('#cats').append(...CATS.map(([name], n) => { const x = document.createElement('button'); x.textContent = name; x.onclick = () => { if (n === cat && !document.body.classList.contains('shut')) return fold(true); shelf(n); x.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }; return x; })); shelf(0); fold(low.matches);
 $('#galadd').append(...GAL_ADD.map(([id, name]) => item(byId[id], name, () => addGal(id))));
 $('#modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m && m !== mode) setMode(m); };
-$('#size').oninput = e => { if (sel) { sel.r = Math.exp(+e.target.value); sizes(); showScale(sel); } };
-$('#dist').oninput = e => { if (!sel || carry) return; camera.getWorldPosition(cp); const d = sel.g.position.clone().sub(cp).normalize(); sel.g.position.copy(cp).addScaledVector(d, Math.exp(+e.target.value)); if (sel.g.position.y < .05) sel.g.position.y = .05; };
+$('#size').oninput = e => { if (sel) { grav.rest = false; sel.r = Math.exp(+e.target.value); sizes(); showScale(sel); } };
+$('#dist').oninput = e => { if (!sel || carry) return; grav.rest = false; camera.getWorldPosition(cp); const d = sel.g.position.clone().sub(cp).normalize(); sel.g.position.copy(cp).addScaledVector(d, Math.exp(+e.target.value)); if (sel.g.position.y < .05) sel.g.position.y = .05; };
 for (const i of document.querySelectorAll('input[type=range]')) { i.addEventListener('pointerdown', () => busy = true); i.addEventListener('change', () => { busy = false; save(); }); }
-$('#carry').onclick = () => { carry = !carry; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };
+$('#carry').onclick = () => { carry = !carry; grav.rest = false; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };
 $('#del').onclick = () => { if (nova && (sel === nova.o || sel === nova.hole)) restore(); else if (sel?.gal) { const o = sel; endTidal(); select(null); gal.remove(o); ui(); } else if (sel) removeObj(sel); save(); };
 $('#look').onclick = () => sel && inspect(sel.id); $('#done').onclick = endInspect;
 addEventListener('wheel', e => { if (insp) insp.r = clamp(insp.r * Math.exp(-e.deltaY * .0015), .04, .42); });
@@ -549,7 +613,11 @@ $('#today').onclick = () => { simT = Date.now(); S.speed = 1; ui(); save(); };
 $('#scale').oninput = e => { S.scale = Math.exp(+e.target.value); sysG.scale.setScalar(S.scale); ui(); };
 $('#aus').onclick = e => { const a = e.target.closest('button')?.dataset.au; if (a) { S.au = +a; layoutSystem(); studioView(); ui(); save(); } };
 $('#truesize').onchange = e => { S.real = e.target.checked; ui(); save(); };
-$('#centre').onclick = () => { if (mode !== 'room') centre(); else if (ar) { ar.recenter?.(); } studioView(); };
+$('#centre').onclick = () => {
+  if (mode !== 'room') { centre(); studioView(); return ui(); }
+  if (unfit()) return; select(null);
+  if (ar?.pose?.lost) { ar.recenter(); setTimeout(() => mode === 'room' && fit(), 500); } else { studioView(); fit(); } // zgubiony pokój: najpierw śledzenie od nowa
+};
 $('#shot').onclick = () => wantShot = true;
 $('#exit').onclick = () => location.reload();
 $('#clear').onclick = () => { restore(true); objs.slice().forEach(removeObj); $('#more').open = false; save(); };
@@ -576,4 +644,4 @@ if (window.top !== window) $('#arlic2').hidden = true;
 }
 studio(); setMode('intro');
 { const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
-window.kosmos = { S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
+window.kosmos = { fit, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };

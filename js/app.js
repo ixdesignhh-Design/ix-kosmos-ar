@@ -12,6 +12,7 @@ import { fate, story } from './fate.js';
 import { landing } from './landing.js';
 import { trueSpin } from './spin.js';
 import { SETS } from './systems.js';
+import { learn } from './learn.js';
 import { arPossible, isMobile, loadEngine, askMotion, startAR } from './ar.js';
 
 const $ = s => document.querySelector(s), V3 = THREE.Vector3;
@@ -45,6 +46,18 @@ function addObj(id, p, r) {
 }
 const grav = new Gravity(roomG, objs, t => toast(t, 7000)); grav.changed = () => ui(); grav.boom = () => rumble();
 function removeObj(o) { grav.forget(o); if (tHoles.includes(o)) endTidal(); gone = gone.filter(x => x !== o); roomG.remove(o.g); if (o.glow) roomG.remove(o.glow); objs.splice(objs.indexOf(o), 1); if (sel === o) select(null); }
+// Usuwanie: kosz przy przeciąganiu, przycisk przy klikniętym obiekcie, karta albo klawisz Delete. Zawsze można cofnąć.
+const canDrop = o => !!o && !o.sys && !o.main && !tidal.running && (o.gal ? mode === 'galaxy' : mode === 'room' && objs.includes(o));
+function drop(o, p) {
+  if (!canDrop(o)) return; const name = byId[o.id].name, said = T('Usunięto: ', 'Entfernt: ', 'Removed: ') + name; if (hover === o) hover = null; if (focus === o) focus = null;
+  if (o.gal) { endTidal(); select(null); gal.remove(o); ui(); return toast(said, 7000, () => { if (mode === 'galaxy') addGal(o.id); }); }
+  if (nova && (o === nova.o || o === nova.hole)) { o = nova.o; restore(true); }
+  const d = o.temp ? null : { id: o.id, r: o.r0 || o.r, y: o.g.rotation.y, p: (p || !grav.free && o.home || o.g.position).toArray() };
+  removeObj(o); save(); ui(); toast(said, 7000, d && (() => { if (mode !== 'room' || objs.length > 23) return; bring([d]); save(); ui(); }));
+}
+const bin = $('#bin'), overBin = e => { const r = bin.getBoundingClientRect(); return e.clientX > r.left - 16 && e.clientX < r.right + 16 && e.clientY > r.top - 16; };
+function binUi(e) { const on = !!e && !!drag && canDrop(drag.o) && !(nova && !nova.fired); bin.hidden = !on; document.body.classList.toggle('drag', on); const hot = on && overBin(e); bin.classList.toggle('on', hot); return hot; }
+function rmUi() { const on = !sel && !insp && canDrop(focus) && !focus.gal; $('#rm').hidden = !on; if (on) { const n = byId[focus.id].name; $('#rm span').textContent = n; $('#rm').setAttribute('aria-label', T('Usuń: ', 'Entfernen: ', 'Remove: ') + n); $('#rm').title = $('#rm').getAttribute('aria-label'); } }
 const fwd = new V3(), cp = new V3();
 function ahead(d, flat) { camera.getWorldPosition(cp); camera.getWorldDirection(fwd); if (flat) { fwd.y = 0; fwd.normalize(); } return cp.clone().addScaledVector(fwd, d); }
 
@@ -188,13 +201,13 @@ function select(o) {
   sel = o; carry = false; $('#info').open = !!o; if (o?.id) $('#more').open = false; ui();
 }
 function ui() {
-  endUi(); $('#mine').hidden = !(kept && mode === 'room') || !!sel; const sysM = mode === 'system' || mode === 'real'; $('#mini').hidden = !sysM || !!sel; const shutP = sysM && document.body.classList.contains('slim'); $('#mini').textContent = shutP ? T('Ustaw', 'Regler', 'Controls') : T('Ukryj panel', 'Regler ausblenden', 'Hide controls');
+  endUi(); rmUi(); $('#mine').hidden = !(kept && mode === 'room') || !!sel; const sysM = mode === 'system' || mode === 'real'; $('#mini').hidden = !sysM || !!sel; const shutP = sysM && document.body.classList.contains('slim'); $('#mini').textContent = shutP ? T('Ustaw', 'Regler', 'Controls') : T('Ukryj panel', 'Regler ausblenden', 'Hide controls');
   const b = sel && byId[sel.id], own = sel && !sel.sys && !sel.main;
   $('#card').hidden = !b; document.body.classList.toggle('has-sel', !!b);
   if (b) {
     $('#name').textContent = b.name; $('#note').textContent = b.note;
     $('#facts').replaceChildren(...b.facts.map(([k, v]) => { const d = document.createElement('div'), t = document.createElement('dt'), x = document.createElement('dd'); t.textContent = k; x.textContent = v; d.append(t, x); return d; }));
-    $('#own').hidden = !own; $('#sizerow span').firstChild.data = ['craft', 'comet', 'belt'].includes(b.k) ? T('Wielkość ', 'Größe ', 'Size ') : T('Średnica ', 'Durchmesser ', 'Diameter '); $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
+    $('#own').hidden = $('#del').hidden = !own; $('#sizerow span').firstChild.data = ['craft', 'comet', 'belt'].includes(b.k) ? T('Wielkość ', 'Größe ', 'Size ') : T('Średnica ', 'Durchmesser ', 'Diameter '); $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
     if (own && !sel.gal) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
     $('#scl').hidden = true; if (own && !sel.gal) showScale(sel); else $('#sclc').hidden = true;
   }
@@ -238,7 +251,7 @@ let sclT; function showScale(o) {
   $('#scl').replaceChildren(...c); $('#toast').hidden = true; clearTimeout(sclT); sclT = setTimeout(() => $('#scl').hidden = true, 3000);
 }
 const SPEEDS = [[0, T('zatrzymany', 'angehalten', 'paused')], [1, T('na żywo', 'live', 'live')], [3600, T('1 godz. / s', '1 Std. / s', '1 hour / s')], [86400, T('1 dzień / s', '1 Tag / s', '1 day / s')], [604800, T('1 tydzień / s', '1 Woche / s', '1 week / s')], [2592000, T('1 miesiąc / s', '1 Monat / s', '1 month / s')], [31557600, T('1 rok / s', '1 Jahr / s', '1 year / s')]];
-let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent = t; e.hidden = false; $('#scl').hidden = true; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
+let toastT; function toast(t, ms = 6000, undo) { const e = $('#toast'); e.textContent = t; if (undo) { const b = document.createElement('button'); b.textContent = T('Cofnij', 'Rückgängig', 'Undo'); b.onclick = () => { e.hidden = true; undo(); }; e.append(b); } e.hidden = false; $('#scl').hidden = true; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, ms); }
 
 /* ---------- supernowa i pękający pokój ---------- */
 let nova = null; const cr = { grow: 0, open: 0, want: 0 };
@@ -519,7 +532,7 @@ function resize() {
 function studio() {
   setupRenderer($('#c3d')); controls = new OrbitControls(camera, $('#c3d')); controls.enableDamping = true; controls.enablePan = false; controls.maxPolarAngle = 1.75;
   resize(); addEventListener('resize', resize); live = true;
-  renderer.setAnimationLoop(t => { if (!live) return; adapt(t); tick(t); renderer.clear(); draw(); });
+  let idle = 0; renderer.setAnimationLoop(t => { if (!live || learn.open && t - idle < 240) return; idle = t; adapt(t); tick(t); renderer.clear(); draw(); });
 }
 
 /* ---------- AR ---------- */
@@ -567,7 +580,7 @@ function scenario(b) { // gotowy układ gwiazd: obiekty użytkownika czekają sc
   if (controls) controls.target.copy(mid); const L = b.o.map(([id, x, y, r, e]) => { const o = addObj(id, mid.clone().add(at(x, y).multiplyScalar(k)), r * k); o.ecc = e; return o; });
   S.forces = grav.on = $('#o-forces').checked = true; grav.rest = false; if (b.grid) { S.grid = true; gridUi(); } focus = null; grav.release(up, b.unit && b.o.map(q => at(q[5], q[6])), b.unit * k); if (innerWidth < 700 || low.matches) fold(true); save(); ui(); toast(b.note, 9000); return L;
 }
-function mine() { restore(true); select(null); const l = kept || []; kept = null; objs.slice().forEach(removeObj); grav.rest = true; bring(l); if (controls) studioView(); save(); ui(); }
+function mine() { $('#toast').hidden = true; restore(true); select(null); const l = kept || []; kept = null; objs.slice().forEach(removeObj); grav.rest = true; bring(l); if (controls) studioView(); save(); ui(); }
 
 function starter() {
   const p = (x, y, z) => { const v = ahead(2.15, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
@@ -593,10 +606,10 @@ function down(e) {
     const o = pick(e); down.o = o;
     if (o && !tidal.running && (!o.sys || (ar && o.id === 'sun')) && !(o.main && controls) && !carry && !(o.gal && gal.live && !o.main)) {
       const tgt = o.sys ? sysG : o.main ? galG : o.g; plane.setFromNormalAndCoplanarPoint(o.gal && !o.main ? fwd.set(0, 1, 0).applyQuaternion(galG.quaternion) : camera.getWorldDirection(fwd), tgt.getWorldPosition(new V3()));
-      castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) drag = { o, tgt, off: tgt.getWorldPosition(new V3()).sub(h) };
+      castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) drag = { o, tgt, off: tgt.getWorldPosition(new V3()).sub(h), p0: tgt.position.clone() };
     }
     if (controls) controls.enabled = !drag;
-  } else if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = drag && controls ? drag : null; }
+  } else if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = drag && controls ? drag : null; binUi(); }
 }
 function move(e) {
   if (insp && ptr.has(e.pointerId)) {
@@ -617,7 +630,7 @@ function move(e) {
   } else if (ar && !drag && mode !== 'room' && moved > 6) { // jeden palec obraca i przechyla cały model
     const dx = e.clientX - p[0], dy = e.clientY - p[1]; if (mode === 'galaxy') { galG.rotation.y += dx * .007; galG.rotation.x = clamp(galG.rotation.x + dy * .006, -.6, 1.5); } else { sysIn.rotation.y += dx * .007; if (mode === 'system') sysG.rotation.x = clamp(sysG.rotation.x + dy * .006, -.6, 1.5); }
   } else if (drag && moved > 6 && !(nova && drag.o === nova.o && !nova.fired)) {
-    grav.rest = false;
+    grav.rest = false; binUi(e);
     castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) { h.add(drag.off); if (drag.o.gal && !drag.o.main) { galG.worldToLocal(h); if (h.length() > 1.6) h.setLength(1.6); } drag.tgt.position.copy(h); if (cracks.visible && nova) burst.position.copy(drag.o.g.getWorldPosition(tmp)); }
   }
 }
@@ -626,7 +639,7 @@ let tap = null, multi = false, tapT;
 function tapped(e) {
   if (carry || tidal.running || gal.running) return;
   if (e.pointerType === 'mouse') return select(focus = down.o); // na komputerze wystarczy jedno kliknięcie
-  focus = down.o; endT = -9; const o = down.o, twice = tap && e.timeStamp - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 36, hit = twice ? tap.o || o : o; clearTimeout(tapT);
+  focus = down.o; rmUi(); endT = -9; const o = down.o, twice = tap && e.timeStamp - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 36, hit = twice ? tap.o || o : o; clearTimeout(tapT);
   if (twice) { tap = null; if (hit) { S.tapHint = 9; $('#toast').hidden = true; select(hit); } return; }
   tap = { o, t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (sel && sel !== o) select(null);
@@ -636,7 +649,7 @@ function up(e) {
   if (!ptr.delete(e.pointerId)) return; if (ptr.size) return;
   if (insp) { insp.vx = insp.fx || 0; insp.vy = insp.fy || 0; insp.fx = insp.fy = 0; return; }
   if (moved < 9 && e.type === 'pointerup' && !multi) tapped(e);
-  drag = null; if (controls) controls.enabled = true; save();
+  const d = drag, out = d && moved > 6 && e.type === 'pointerup' && binUi(e); drag = null; binUi(); if (controls) controls.enabled = true; if (out) drop(d.o, d.o.gal ? null : d.p0); else save();
 }
 for (const c of [$('#c3d'), $('#car')]) { c.addEventListener('pointerdown', down, true); }
 addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -683,7 +696,9 @@ $('#size').oninput = e => { if (sel) { grav.rest = false; sel.r = Math.exp(+e.ta
 $('#dist').oninput = e => { if (!sel || carry) return; grav.rest = false; camera.getWorldPosition(cp); const d = sel.g.position.clone().sub(cp).normalize(); sel.g.position.copy(cp).addScaledVector(d, Math.exp(+e.target.value)); if (sel.g.position.y < .05) sel.g.position.y = .05; };
 for (const i of document.querySelectorAll('input[type=range]')) { i.addEventListener('pointerdown', () => busy = true); i.addEventListener('change', () => { busy = false; save(); }); }
 $('#carry').onclick = () => { carry = !carry; grav.rest = false; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };
-$('#del').onclick = () => { if (nova && (sel === nova.o || sel === nova.hole)) restore(); else if (sel?.gal) { const o = sel; endTidal(); select(null); gal.remove(o); ui(); } else if (sel) removeObj(sel); save(); };
+$('#del').onclick = () => drop(sel); $('#rm').onclick = () => drop(focus); $('#read').onclick = () => sel && learn.show('read', sel.id);
+learn.init({ thumb, place, canPlace: () => mode === 'room' && !insp });
+for (const b of document.querySelectorAll('.edu')) b.onclick = () => { $('#more').open = false; learn.show(); };
 $('#look').onclick = () => sel && inspect(sel.id); $('#done').onclick = endInspect; $('#land').onclick = $('#again').onclick = land;
 addEventListener('wheel', e => { if (insp && !insp.land) insp.r = clamp(insp.r * Math.exp(-e.deltaY * .0015), .04, .42); });
 $('#close').onclick = () => select(null);
@@ -702,7 +717,7 @@ $('#centre').onclick = () => {
 };
 $('#shot').onclick = () => wantShot = true;
 $('#exit').onclick = () => location.reload();
-$('#clear').onclick = () => { restore(true); objs.slice().forEach(removeObj); $('#more').open = false; save(); };
+$('#clear').onclick = () => { restore(true); const l = mode === 'room' ? snap() : []; objs.slice().forEach(removeObj); focus = null; $('#more').open = false; save(); ui(); if (l.length) toast(T('Usunięto wszystkie obiekty.', 'Alle Objekte entfernt.', 'All objects removed.'), 9000, () => { if (mode === 'room' && !objs.length) { bring(l); save(); ui(); } }); };
 $('#dim').value = S.dim; $('#dim').oninput = e => { S.dim = +e.target.value; save(); };
 $('#o-forces').checked = grav.on = S.forces; $('#o-forces').onchange = e => { S.forces = grav.on = e.target.checked; if (!S.forces) grav.reset(); ui(); save(); };
 const gridUi = () => { grav.grid.visible = S.grid; $('#grid').setAttribute('aria-pressed', S.grid); }; $('#grid').onclick = () => { S.grid = !S.grid; gridUi(); save(); }; gridUi();
@@ -726,14 +741,15 @@ if (window.top !== window) $('#arlic2').hidden = true;
 }
 studio(); setMode('intro');
 { const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
-// Komputer: Esc zamyka, 1–4 zmienia tryb, spacja zatrzymuje czas, F dopasowuje widok
+// Komputer: Esc zamyka, Delete usuwa, 1–4 zmienia tryb, spacja zatrzymuje czas, F dopasowuje widok
 let was = 4; addEventListener('keydown', e => {
-  if (mode === 'intro' || $('#about').open || e.ctrlKey || e.metaKey || e.altKey || e.target.type === 'range') return;
+  if (mode === 'intro' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey || e.target.type === 'range') return;
   if (e.key === 'Escape') { if (insp) endInspect(); else if (sel) select(null); else $('#more').open = false; }
   else if (/^[1-4]$/.test(e.key)) { const m = ['room', 'system', 'real', 'galaxy'][e.key - 1]; if (m !== mode) setMode(m); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { const o = sel || focus; if (canDrop(o)) { e.preventDefault(); drop(o); } }
   else if (e.key.toLowerCase() === 'f') $('#centre').click();
   else if (e.key === ' ' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SUMMARY' && sysG.visible) { e.preventDefault(); if (S.speed) { was = S.speed; S.speed = 0; } else S.speed = was; ui(); }
 });
 for (const e of document.querySelectorAll('button[aria-label],summary[aria-label]')) e.title = e.getAttribute('aria-label');
 if (!isMobile() && arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); }
-window.kosmos = { SETS, fit, grav, scenario, mine, startNova, get focus() { return focus; }, set focus(o) { focus = o; }, trueSpin, land, wdS, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
+window.kosmos = { learn, drop, SETS, fit, grav, scenario, mine, startNova, get focus() { return focus; }, set focus(o) { focus = o; }, trueSpin, land, wdS, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };

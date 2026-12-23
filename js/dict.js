@@ -42,7 +42,7 @@ export const DICT = {
   'Przywróć planety': ['Planeten zurückholen', 'Restore planets'],
   'Zamknij': ['Schließen', 'Close'],
   'Obejrzyj z każdej strony': ['Von allen Seiten ansehen', 'View from every side'],
-  'Fakty i ciekawostka': ['Fakten und Wissenswertes', 'Facts and trivia'],
+  'Fakty': ['Fakten', 'Facts'], 'Czytaj więcej': ['Mehr lesen', 'Read more'], 'Obejrzyj z bliska': ['Von nah ansehen', 'Look closely'], 'Nauka i gry': ['Lernen und Spiele', 'Learn and play'], 'Wstecz': ['Zurück', 'Back'], 'Upuść tutaj, żeby usunąć': ['Zum Entfernen hier ablegen', 'Drop here to remove'],
   'Odległość ode mnie': ['Abstand zu mir', 'Distance from me'],
   'Weź do ręki': ['In die Hand', 'Pick up'],
   'Usuń': ['Entfernen', 'Remove'],

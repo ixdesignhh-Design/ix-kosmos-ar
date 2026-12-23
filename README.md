@@ -14,6 +14,8 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/orbit.js` ruch wielu ciał: Newton, poprawki Einsteina (1PN), fale grawitacyjne
 - `js/systems.js` masy i gotowe układy gwiazd oraz czarnych dziur
 - `js/spin.js` prawdziwe osie i obrót planet (IAU)
+- `js/learn.js` nauka: czytelnia, lekcje, quiz, gry „Ustaw planety” i „Lądowanie” (postępy w localStorage)
+- `js/know/pl.js`, `de.js`, `en.js` baza wiedzy: opisy wszystkich obiektów, lekcje i pytania quizu w trzech językach
 - `js/landing.js` makieta lądowania Apollo 11
 - `js/deep.js` tekstury egzoplanet, mgławice 3D, gwiazdozbiory
 - `js/galaxy.js` Droga Mleczna i zderzenia galaktyk

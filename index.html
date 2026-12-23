@@ -18,7 +18,7 @@
   <div class="hero">
     <h1>Kosmos w&nbsp;pokoju</h1>
     <p>Ustaw planety, Słońce i czarną dziurę obok siebie i obejrzyj je z każdej strony.</p>
-    <div class="cta"><button id="go" class="main">Uruchom AR</button><button id="try">Podgląd 3D</button></div>
+    <div class="cta"><button id="go" class="main">Uruchom AR</button><button id="try">Podgląd 3D</button><button class="edu">Nauka i gry</button></div>
     <p id="err" role="status"></p>
   </div>
   <footer>© 2026 IX AI Software. Tekstury: <a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> (CC BY 4.0).<span id="arlic"> AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE">licencja i wyłączenie gwarancji</a>.</span></footer>
@@ -35,6 +35,7 @@
     <button id="undo" class="pill" hidden>Napraw pokój</button>
     <button id="centre" class="ic" aria-label="Zmieść wszystko przede mną"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
     <button id="grid" class="ic" aria-label="Siatka grawitacji"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 6c7 0 8 14 10 14s3-14 10-14M7.4 10h9.200M9.300 15h5.400"/></svg></button>
+    <button class="ic edu" aria-label="Nauka i gry"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-9-2v14c4 0 7 .5 9 2 2-1.500 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/></svg></button>
     <details id="more"><summary class="ic" aria-label="Ustawienia"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></summary>
       <div class="pop scroll">
         <label class="rng"><span>Przyciemnienie pokoju</span><input id="dim" type="range" min="0" max=".85" step="any"></label>
@@ -52,18 +53,20 @@
   <div id="ibar"><h2 id="iname"></h2><p id="ihint"></p><div class="row"><button id="again" hidden>Jeszcze raz</button><button id="done" class="main">Gotowe</button></div></div>
   <p id="toast" role="status" hidden></p>
   <div id="scl" class="scl" hidden></div>
+  <div id="bin" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg><span>Upuść tutaj, żeby usunąć</span></div>
   <div class="dock">
-    <div class="acts"><button id="end" hidden>Zapadnij Słońce</button><button id="mini" hidden></button><button id="mine" hidden>Moje obiekty</button><button id="act" class="fire" hidden>Działaj</button><button id="slow" hidden>Zwolnij</button><button id="back" hidden>Przywróć planety</button></div>
+    <div class="acts"><button id="end" hidden>Zapadnij Słońce</button><button id="mini" hidden></button><button id="mine" hidden>Moje obiekty</button><button id="act" class="fire" hidden>Działaj</button><button id="slow" hidden>Zwolnij</button><button id="back" hidden>Przywróć planety</button><button id="rm" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg><span></span></button></div>
     <section id="card" class="scroll" hidden>
-      <div class="hd"><h2 id="name"></h2><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <button id="look" class="main">Obejrzyj z każdej strony</button>
+      <div class="hd"><h2 id="name"></h2><button id="del" aria-label="Usuń"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg><span>Usuń</span></button><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <p id="note"></p>
+      <div class="row" id="see"><button id="read" class="main">Czytaj więcej</button><button id="look">Obejrzyj z bliska</button></div>
       <button id="land" class="fire" hidden>Lądowanie na Księżycu</button>
-      <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
+      <details id="info"><summary>Fakty</summary><dl id="facts"></dl></details>
       <div id="own">
         <label class="rng" id="sizerow"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
         <div id="sclc" class="scl" hidden></div>
         <label class="rng" id="distrow"><span>Odległość ode mnie</span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
-        <div class="row"><button id="carry">Weź do ręki</button><button id="del">Usuń</button></div>
+        <div class="row"><button id="carry">Weź do ręki</button></div>
       </div>
       <button id="nova" class="fire">Zapadnij Słońce</button>
     </section>
@@ -93,6 +96,10 @@
   <p>Tekstury: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (CC BY 4.0). Grafika 3D: three.js (MIT). Font: Jost (OFL). <span id="arlic2">AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE" target="_blank" rel="noopener">licencja</a>.</span></p>
   <p class="cp">© 2026 IX AI Software</p>
   <form method="dialog"><button class="main">Zamknij</button></form>
+</dialog>
+<dialog id="learn" aria-labelledby="ltitle">
+  <div class="lh"><button id="lback" class="ic" aria-label="Wstecz" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="ltitle" tabindex="-1" autofocus>Nauka i gry</h2><button id="lclose" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="lbody" class="lb"></div>
 </dialog>
 <script type="module" src="js/app.js"></script>
 </body></html>

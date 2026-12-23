@@ -75,18 +75,18 @@ export function starSprites(P, S, C, uT) { // iskrzące punkty z promieniami; ro
   m.frustumCulled = false; m.renderOrder = 4; return m;
 }
 export function nebula(b, uT) {
-  const g = new THREE.Group(), cam = new THREE.Vector3(), inv = new THREE.Matrix4();
-  const m = new THREE.Mesh(BALL, new THREE.ShaderMaterial({ ...PRE, side: THREE.BackSide, uniforms: { uV: { value: volume(b.id) }, uCam: { value: cam }, uT },
+  const fade = { value: 1 }, g = new THREE.Group(), cam = new THREE.Vector3(), inv = new THREE.Matrix4();
+  const m = new THREE.Mesh(BALL, new THREE.ShaderMaterial({ ...PRE, side: THREE.BackSide, uniforms: { uV: { value: volume(b.id) }, uCam: { value: cam }, uT, uA: fade },
     vertexShader: 'varying vec3 vL;varying vec4 vC;void main(){vL=position*1.02;vC=projectionMatrix*modelViewMatrix*vec4(0.,0.,0.,1.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position*1.02,1.);}',
-    fragmentShader: `precision highp sampler3D;varying vec3 vL;varying vec4 vC;uniform sampler3D uV;uniform vec3 uCam;uniform float uT;
+    fragmentShader: `precision highp sampler3D;varying vec3 vL;varying vec4 vC;uniform sampler3D uV;uniform vec3 uCam;uniform float uT,uA;
     void main(){vec3 d=normalize(vL-uCam);float b=dot(uCam,d),D=b*b-dot(uCam,uCam)+1.;if(D<=0.)discard;D=sqrt(D);float t0=max(-b-D,0.),t1=-b+D;if(t1<=t0)discard;
      const int N=34;float st=2./float(N),t=t0+st*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec3 c=vec3(0.);float a=1.;
      for(int i=0;i<N+4;i++){if(t>t1||a<.03)break;vec3 p=uCam+d*t;p+=.012*sin(p.zxy*9.+uT*vec3(.31,.27,.23));vec4 s=texture(uV,p*.5+.5);vec3 e=s.rgb*s.rgb*1.5+s.rgb*.16;c+=a*e*st*5.2;a*=exp(-(s.a*5.5+dot(e,vec3(.5)))*st*2.4);t+=st;}
-     c=1.-exp(-c*1.25);float al=clamp(max(1.-a,max(c.r,max(c.g,c.b))*.75),0.,1.);gl_FragColor=vec4(c,al);gl_FragDepth=vC.w>.02?clamp(vC.z/vC.w*.5+.5,0.,.99999):0.;}` }));
+     c=1.-exp(-c*1.25);float al=clamp(max(1.-a,max(c.r,max(c.g,c.b))*.75),0.,1.)*uA;c*=uA;gl_FragColor=vec4(c,al);gl_FragDepth=vC.w>.02?clamp(vC.z/vC.w*.5+.5,0.,.99999):0.;}` }));
   m.frustumCulled = false; m.renderOrder = -2; m.onBeforeRender = (r, s, c) => { inv.copy(m.matrixWorld).invert(); cam.setFromMatrixPosition(c.matrixWorld).applyMatrix4(inv); };
   const st = NST[b.id], ex = []; for (let i = 0; i < 26; i++) { const h = n => L[(i * 37 + n * 911 + b.id.length * 131) % 32768], z = h(1) * 2 - 1, a = h(2) * 6.28, q = Math.sqrt(1 - z * z) * .85 * Math.cbrt(h(3)); ex.push([Math.cos(a) * q, z * .8, Math.sin(a) * q, .25 + h(4) * .3, .85, .9, 1]); }
   const all = [...st, ...ex], pts = starSprites(all.flatMap(s => s.slice(0, 3)), all.map(s => s[3] * .11), all.flatMap(s => s.slice(4)), uT); pts.renderOrder = -1;
-  g.add(m, pts); if (b.id === 'ringneb') g.rotation.x = -.35; g.userData = { b, ball: m, tick() {} }; return g;
+  g.add(m, pts); if (b.id === 'ringneb') g.rotation.x = -.35; g.userData = { b, ball: m, fade, pts, tick() {} }; return g;
 }
 export function constellation(b, uT) {
   const g = new THREE.Group(), n = b.stars.length, D = Math.PI / 180, v = b.stars.map(s => { const a = s[1] * 15 * D, d = s[2] * D; return new THREE.Vector3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)); });

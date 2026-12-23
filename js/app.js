@@ -7,11 +7,14 @@ import { dimmer, bakeCracks, shell, studioRoom, studioSky, sparks, flash, ripple
 import { Tidal } from './tidal.js';
 import { Galaxy, GAL_ADD } from './galaxy.js';
 import { solid, Gravity } from './gravity.js';
+import { SMALL, where, path, beltPoints, beltCloud, ICON } from './small.js';
+import { fate, story } from './fate.js';
+import { landing } from './landing.js';
 import { arPossible, isMobile, loadEngine, askMotion, startAR } from './ar.js';
 
 const $ = s => document.querySelector(s), V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const S = Object.assign({ dim: .35, labels: true, orbits: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
+const S = Object.assign({ dim: .35, labels: true, orbits: true, small: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
 function load(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
 function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ rest: !!grav.rest, o: objs.filter(o => !o.temp).map(o => ({ id: o.id, y: o.k === 'con' ? o.g.rotation.y : undefined, p: (o.back?.p || o.home || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
 
@@ -42,7 +45,7 @@ function ahead(d, flat) { camera.getWorldPosition(cp); camera.getWorldDirection(
 
 /* ---------- mieszczenie w kadrze ---------- */
 // Ile promieni zajmuje obiekt razem z pierścieniem, księżycami albo dyskiem (z zapasem na siły pływowe).
-const ext = o => o.k === 'neb' || o.k === 'con' ? 1.05 : o.k === 'hole' ? 2.6 : o.k === 'star' ? 1.35 : Math.max(1.95, byId[o.id].ring === 1 ? 2.3 : 0, ...(o.g.userData.list || []).map(m => m.d + m.r));
+const ext = o => o.k === 'neb' || o.k === 'con' ? 1.05 : o.k === 'hole' ? 2.6 : o.k === 'star' ? 1.35 : o.k === 'comet' ? 4 : o.k === 'belt' || o.k === 'craft' ? 1.15 : Math.max(1.95, byId[o.id].ring === 1 ? 2.3 : 0, ...(o.g.userData.list || []).map(m => m.d + m.r));
 // Wolna część ekranu między przyciskami, jako nachylenia promieni kamery.
 function view() {
   const e = camera.projectionMatrix.elements, W = innerWidth, Hh = innerHeight, top = $('.top').getBoundingClientRect(), dock = $('.dock').getBoundingClientRect(), side = $('.side').getBoundingClientRect();
@@ -108,16 +111,25 @@ for (const b of [byId.sun, ...PLANETS]) {
   }
 }
 const sysGlow = floorGlow(); sysGlow.visible = false; scene.add(sysGlow);
-sys.hole = { id: 'hole', k: 'hole', g: makeBody('hole', sysSun), sys: true }; sys.hole.g.visible = false; sysIn.add(sys.hole.g);
-const SMALL = { sun: .115, mercury: .017, venus: .027, earth: .029, mars: .022, jupiter: .066, saturn: .054, uranus: .04, neptune: .039 };
+for (const b of SMALL) if (b.sys) { // komety i sondy
+  const o = sys[b.id] = { id: b.id, k: b.k, g: makeBody(b.id, sysSun), sys: true, small: true, au: path(b) }; sysIn.add(o.g);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(257 * 3), 3)); o.line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: b.color, transparent: true, opacity: .28, depthWrite: false })); o.line.frustumCulled = false; sysIn.add(o.line);
+}
+const kuiper = beltCloud(beltPoints(isMobile() ? 1800 : 2600)); sysIn.add(kuiper);
+const wdS = { id: 'wd', k: 'star', g: makeBody('wd', sysSun), sys: true, rem: true, hidden: true }; wdS.g.visible = false; sysIn.add(wdS.g); // pozostałość po Słońcu
+function smallVis() { const on = S.small; kuiper.visible = on; for (const o of Object.values(sys)) if (o.small) { o.hidden = !on; o.g.visible = on; } }
+const SIZE = { sun: .115, mercury: .017, venus: .027, earth: .029, mars: .022, jupiter: .066, saturn: .054, uranus: .04, neptune: .039 };
 const squash = v => { const r = v.length(); return v.multiplyScalar(.36 * Math.pow(r, .36) / r); }; // ściśnięte odległości modelu
 const MAG = { .1: [1000, 20], 1: [1000, 20], 10: [100, 10] };
 function mapAU(v) { return mode === 'real' ? v.multiplyScalar(S.au) : squash(v); }
 function sysRadius(id) {
-  if (mode !== 'real') return SMALL[id];
+  const k = byId[id].k; if (k === 'comet' || k === 'craft') return mode !== 'real' ? (k === 'comet' ? .011 : .05) : S.real ? 1e-5 : S.au * (k === 'comet' ? .02 : .09);
+  if (mode !== 'real') return SIZE[id];
   const m = S.real ? 1 : MAG[S.au][id === 'sun' ? 1 : 0]; return byId[id].R / AU_KM * S.au * m;
 }
 function layoutSystem() {
+  kuiper.userData.set(mapAU); smallVis();
+  for (const o of Object.values(sys)) if (o.small) { const a = o.line.geometry.attributes.position; o.au.forEach((p, i) => { mapAU(tmp.copy(p)); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true; }
   for (const b of PLANETS) {
     const a = sys[b.id].line.geometry.attributes.position;
     sys[b.id].au.forEach((p, i) => { mapAU(tmp.copy(p)); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true;
@@ -147,7 +159,7 @@ function setMode(m) {
 }
 function centre() {
   if (mode === 'galaxy') { if (ar) { const p = ahead(1.35, true); p.y = clamp(cp.y - .4, .5, 1.6); galG.position.copy(p); galG.scale.setScalar(clamp(fitDisc(.8, 1.35), .3, 1)); } else galG.position.set(0, 1.1, -.2); galG.rotation.x = .1; return; }
-  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); if (mode === 'system') { S.scale = clamp(Math.min(S.scale, fitDisc(1.28, 1.7)), .3, 4); sysG.scale.setScalar(S.scale); } }
+  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); if (mode === 'system') { S.scale = clamp(Math.min(S.scale, fitDisc(1.48, 1.7)), .3, 4); sysG.scale.setScalar(S.scale); } }
   else sysG.position.set(0, 1.15, -.3);
 }
 function studioView() {
@@ -157,7 +169,7 @@ function studioView() {
   else if (real) { camera.position.set(z * .12, 1.15 + Math.max(z * .42, .3), Math.max(z * .62, .9)); controls.target.copy(sysG.position); }
   else if (mode === 'galaxy') { camera.position.set(0, 1.95, innerWidth < innerHeight ? 2.1 : 1.35); controls.target.copy(galG.position); }
   else { camera.position.set(0, 1.55, 2.35); controls.target.set(0, 1.2, -.3); }
-  controls.maxDistance = real ? S.au * 90 : 2.6; controls.minDistance = .15; controls.update(); studioBg();
+  controls.maxDistance = real ? S.au * 200 : mode === 'system' ? 5 : 2.6; controls.minDistance = .15; controls.update(); studioBg();
 }
 function studioBg() { const room = S.bg === 'room' && mode !== 'intro' && mode !== 'galaxy' && !(mode === 'real' && S.au >= 1); bgRoom.visible = !ar && room; bgSky.visible = !ar && !room; dim.visible = !!ar || room; }
 
@@ -171,11 +183,11 @@ function ui() {
   if (b) {
     $('#name').textContent = b.name; $('#note').textContent = b.note;
     $('#facts').replaceChildren(...b.facts.map(([k, v]) => { const d = document.createElement('div'), t = document.createElement('dt'), x = document.createElement('dd'); t.textContent = k; x.textContent = v; d.append(t, x); return d; }));
-    $('#own').hidden = !own; $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
+    $('#own').hidden = !own; $('#sizerow span').firstChild.data = ['craft', 'comet', 'belt'].includes(b.k) ? T('Wielkość ', 'Größe ', 'Size ') : T('Średnica ', 'Durchmesser ', 'Diameter '); $('#distrow').hidden = $('#carry').hidden = $('#sizerow').hidden = !!sel.gal; $('#carry').setAttribute('aria-pressed', carry); $('#carry').textContent = carry ? T('Postaw tutaj', 'Hier abstellen', 'Put it here') : T('Weź do ręki', 'In die Hand', 'Pick up');
     if (own && !sel.gal) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
     $('#scl').hidden = true; if (own && !sel.gal) showScale(sel); else $('#sclc').hidden = true;
   }
-  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Zapadnij Słońce', 'Sonne kollabieren lassen', 'Collapse the Sun') : T('Zapadnij gwiazdę', 'Stern kollabieren lassen', 'Collapse the star'); $('#undo').hidden = !(nova || cr.want > 0);
+  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Pokaż koniec Słońca', 'Ende der Sonne zeigen', 'Show the end of the Sun') : T('Pokaż koniec gwiazdy', 'Ende des Sterns zeigen', 'Show the end of the star'); $('#undo').textContent = nova?.slow ? T('Przywróć gwiazdę', 'Stern zurückholen', 'Restore the star') : T('Napraw pokój', 'Zimmer reparieren', 'Repair the room'); $('#land').hidden = sel?.id !== 'moon'; $('#undo').hidden = !(nova || cr.want > 0);
   $('#rip').hidden = !!nova || cr.want > 0;
   if (mode === 'galaxy') { const r = gal.running; $('#act').hidden = !!sel || gal.live && !r; $('#act').textContent = r ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !r || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !gal.live || !!sel; $('#back').textContent = T('Od nowa', 'Von vorn', 'Start over'); return; }
   const run = tidal.running; $('#act').hidden = !!sel || run || !(canAct() || canFree()); $('#act').textContent = grav.free ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? T('Przywróć planety', 'Planeten zurückholen', 'Restore planets') : T('Cofnij', 'Zurücksetzen', 'Undo');
@@ -183,7 +195,7 @@ function ui() {
   $('#scale').value = Math.log(S.scale); $('#scalev').textContent = T(`Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`, `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m von der Sonne`, `Neptune ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m from the Sun`);
   document.querySelectorAll('#aus button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.au === S.au));
   $('#truesize').checked = S.real;
-  const mg = MAG[S.au]; $('#aunote').textContent = T(`1 m = ${nf(149.6 / S.au, 0)} mln km. `, `1 m = ${nf(149.6 / S.au, 0)} Mio. km. `, `1 m = ${nf(149.6 / S.au, 0)} million km. `) + (S.real ? T(`Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Die Erde misst ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, die Sonne ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Earth is ${nf(12742 / AU_KM * S.au * 1000, 2)} mm across, the Sun ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`) : T(`Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`, `Planeten ${mg[0]}× vergrößert, Sonne ${mg[1]}×.`, `Planets enlarged ${mg[0]}×, the Sun ${mg[1]}×.`));
+  const mg = MAG[S.au]; $('#aunote').textContent = T(`1 m = ${nf(149.6 / S.au, 0)} mln km. `, `1 m = ${nf(149.6 / S.au, 0)} Mio. km. `, `1 m = ${nf(149.6 / S.au, 0)} million km. `) + (S.real ? T(`Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Die Erde misst ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, die Sonne ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Earth is ${nf(12742 / AU_KM * S.au * 1000, 2)} mm across, the Sun ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`) : T(`Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`, `Planeten ${mg[0]}× vergrößert, Sonne ${mg[1]}×.`, `Planets enlarged ${mg[0]}×, the Sun ${mg[1]}×.`)) + T(' Komety i sondy: symbole, nie w skali.', ' Kometen und Sonden: Symbole, nicht maßstäblich.', ' Comets and probes: symbols, not to scale.');
 }
 const nf = (x, d) => x.toLocaleString(LOC, { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
 const metres = m => m >= 1 ? nf(m, 1) + ' m' : nf(m * 100, 0) + ' cm';
@@ -217,14 +229,16 @@ let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent 
 
 /* ---------- supernowa i pękający pokój ---------- */
 let nova = null; const cr = { grow: 0, open: 0, want: 0 };
+// Rodzaj końca zależy od masy gwiazdy (fate.js). hole = to, co zostaje: czarna dziura, gwiazda neutronowa albo biały karzeł.
+const REM = { fade: 'wd', giant: 'wd', neutron: 'ns', hole: 'hole' };
 function startNova() {
   if (nova || sel?.k !== 'star' || byId[sel.id].dead) return;
-  const o = sel, n = { t: 0, o, fired: false };
-  if (o.sys) { n.hole = sys.hole; n.r = sysRadius('sun') * 1.15; n.hole.g.position.set(0, 0, 0); }
-  else { n.hole = addObj('hole', o.g.position, clamp(o.r * .8, .03, 1)); n.hole.temp = true; n.r = n.hole.r; }
-  n.hole.hidden = true; n.hole.g.visible = false; nova = n; carry = false; select(null); boomSound();
-  const m = byId[o.id].m, nm = byId[o.id].name;
-  setTimeout(() => toast(m < 8 ? T(`Naprawdę ${nm} to za lekka gwiazda: czarne dziury powstają z gwiazd około 20 razy cięższych od Słońca. Ta skończy jako biały karzeł.`, `In Wirklichkeit ist dieser Stern zu leicht (${nm}): Schwarze Löcher entstehen aus Sternen, die etwa 20-mal schwerer sind als die Sonne. Dieser endet als Weißer Zwerg.`, `In reality this star is too light (${nm}): black holes form from stars about 20 times heavier than the Sun. This one will end as a white dwarf.`) : m < 20 ? T(`${nm} naprawdę wybuchnie jako supernowa. Zostanie po niej najpewniej gwiazda neutronowa, a może czarna dziura.`, `${nm} wird wirklich als Supernova explodieren. Übrig bleibt höchstwahrscheinlich ein Neutronenstern, vielleicht ein Schwarzes Loch.`, `${nm} really will explode as a supernova. It will most likely leave a neutron star, or perhaps a black hole.`) : T(`${nm} jest tak ciężka, że naprawdę może po wybuchu zostawić czarną dziurę.`, `${nm} ist so schwer, dass nach der Explosion wirklich ein Schwarzes Loch übrig bleiben kann.`, `${nm} is so heavy that it really may leave a black hole after exploding.`), 9000), 9000);
+  const o = sel, b = byId[o.id], kind = fate(b), n = { t: 0, o, kind, slow: kind === 'fade' || kind === 'giant', fired: false, story: story(b), base: o.sys ? sysRadius('sun') : o.r };
+  if (o.sys) { n.hole = wdS; n.r = n.base * (mode === 'real' ? .3 : .22); n.hole.g.position.set(0, 0, 0); n.big = mapAU(new V3(.85, 0, 0)).length(); }
+  else { n.r = kind === 'hole' ? clamp(o.r * .8, .03, 1) : clamp(o.r * (kind === 'neutron' ? .14 : kind === 'fade' ? .4 : .24), .008, .3); n.hole = addObj(REM[kind], o.g.position, n.r); n.hole.temp = true; n.big = o.r * (o.id === 'aldebaran' ? 1.5 : 2.1); }
+  n.hole.hidden = true; n.hole.g.visible = false; nova = n; carry = false; select(null);
+  if (kind === 'giant' || kind === 'neutron') { n.neb = makeBody(kind === 'giant' ? (b.m < 3 ? 'helix' : 'ringneb') : 'crab', sysSun); n.neb.visible = n.neb.userData.pts.visible = false; (o.sys ? sysIn : roomG).add(n.neb); }
+  burst.userData.u.uK.value = kind === 'hole' ? 1 : 0; n.slow ? rumble() : boomSound();
 }
 function rip() { // samo pękanie, bez wybuchu
   const p = ahead(2.2); p.y = clamp(p.y, .4, 2.2); openRoom(p); cr.want = 1; ui();
@@ -234,8 +248,8 @@ function openRoom(p) {
   cracks.position.set(ar ? cp.x : 0, H / 2, ar ? cp.z : 0);
 }
 /* ---------- rozrywanie planet ---------- */
-const holesNow = () => mode === 'system' ? (nova?.rdy ? [sys.hole] : []) : mode === 'room' && (!nova || nova.rdy) ? objs.filter(o => o.k === 'hole' && !o.hidden) : [];
-function victims() { return !holesNow().length ? [] : mode === 'system' ? Object.values(sys).filter(o => byId[o.id].el && !o.hidden) : objs.filter(o => solid(o) && !o.hidden); }
+const holesNow = () =>  mode === 'room' && (!nova || nova.rdy) ? objs.filter(o => o.k === 'hole' && !o.hidden) : [];
+function victims() { return !holesNow().length ? [] : mode === 'system' ? [] : objs.filter(o => solid(o) && !o.hidden); }
 const canAct = () => { const h = holesNow().length; return h > 1 || (h && victims().length); };
 let tHoles = [];
 const canFree = () => mode === 'room' && !nova && !tidal.running && !objs.some(o => o.k === 'hole') && objs.filter(o => !o.hidden && solid(o)).length > 1;
@@ -300,16 +314,17 @@ function restore(now) {
   if (tHoles.length || grav.dirty) endTidal();
   if (nova) {
     const { o, hole } = nova; o.hidden = false; o.g.visible = true;
-    if (hole.sys) hole.g.visible = false; else removeObj(hole);
-    o.s = 0; if (o.g.userData.hot) o.g.userData.hot.value = 0; nova = null; burst.visible = boom.visible = false;
+    if (hole.sys) { hole.g.visible = false; hole.hidden = true; for (const id of ['mercury', 'venus']) { sys[id].hidden = false; sys[id].g.visible = true; } } else removeObj(hole);
+    if (nova.neb) { nova.neb.parent.remove(nova.neb); nova.neb.traverse(m => m.material?.dispose()); } burst.userData.u.uK.value = 1;
+    o.s = 0; o.g.userData.hot.value = o.g.userData.red.value = 0; nova = null; burst.visible = boom.visible = false;
   }
   cr.want = 0; if (now) { cr.grow = cr.open = 0; cracks.visible = false; } ui();
 }
 function tickNova(dt) {
   if (nova) {
-    const n = nova, { o, hole } = n; n.t += dt; const t = n.t, hot = o.g.userData.hot;
-    const base = o.sys ? sysRadius('sun') : o.r;
-    if (t < 3.1) {
+    const n = nova, { o, hole } = n; n.t += dt; const t = n.t, hot = o.g.userData.hot, base = n.base;
+    while (n.story.length && t >= n.story[0][0]) toast(n.story.shift()[1], 9000);
+    if (n.slow) quietEnd(n, t); else if (t < 3.1) {
       const sw = 1 + .32 * smooth(0, 2.3, t) + .03 * Math.sin(t * t * 9) * smooth(.5, 2, t);
       o.g.scale.setScalar(base * sw * (1 - .985 * smooth(2.45, 3.08, t) ** 2)); hot.value = smooth(1, 2.9, t);
     } else {
@@ -318,15 +333,29 @@ function tickNova(dt) {
         const p = o.g.getWorldPosition(new V3()), k = o.sys ? 1 : clamp(o.r / .24, .5, 2);
         burst.position.copy(p); burst.scale.setScalar(k); boom.position.copy(p); boom.scale.setScalar(k); burst.visible = boom.visible = true; openRoom(p); ui();
       }
-      const a = t - 3.1; if (!tHoles.length && (hole.sys || t < 8)) hole.g.scale.setScalar(Math.max(n.r * smooth(.5, 4, a), 1e-3)); hole.g.userData.disk.value = smooth(1, 5, a);
+      const a = t - 3.1; if (!tHoles.length && !n.rdy) hole.g.scale.setScalar(Math.max(n.r * smooth(.5, 4, a), 1e-3)); if (hole.g.userData.disk) hole.g.userData.disk.value = smooth(1, 5, a);
       burst.userData.u.uP.value = a; if (a > 15) burst.visible = false;
       boom.material.uniforms.uI.value = 1.5 * Math.exp(-a * 1.9); if (a > 4) boom.visible = false;
-      if (a > 3.2) cr.want = 1; if (!n.rdy && a > 4) { n.rdy = true; ui(); }
+      if (n.neb) { const e = 1 - Math.exp(-a * .16); n.neb.visible = a > .8; n.neb.position.copy(hole.g.position); n.neb.scale.setScalar(base * (.5 + 3 * e)); n.neb.userData.fade.value = smooth(.8, 5, a); n.neb.rotation.y = a * .012; n.neb.updateMatrixWorld(true); }
+      if (a > 3.2) cr.want = 1; if (!n.rdy && a > 5) { n.rdy = true; ui(); }
     }
   }
   if (cr.want) { cracks.visible = true; cr.grow = Math.min(1, cr.grow + dt / 5.5); if (cr.grow > .55) cr.open = Math.min(1, cr.open + dt / 9); }
   else { cr.open = Math.max(0, cr.open - dt / 2.2); if (cr.open < .3) cr.grow = Math.max(0, cr.grow - dt / 1.6); if (cr.grow <= 0) cracks.visible = false; }
   const u = cracks.userData.u; u.uGrow.value = cr.grow; u.uOpen.value = cr.open;
+}
+// Lekka gwiazda nie wybucha: olbrzym, mgławica planetarna i biały karzeł albo powolne gaśnięcie czerwonego karła
+function quietEnd(n, t) {
+  const { o, hole, base } = n, u = o.g.userData, giant = n.kind === 'giant', T1 = giant ? 13 : 7, T2 = giant ? 19 : 14, k = smooth(T1, T2, t);
+  if (giant) { const puls = 1 + .06 * Math.sin(t * 2.6) * smooth(7, 8.5, t); n.now = (base + (n.big - base) * smooth(.5, 7, t)) * puls * (1 - k) + n.r * k; u.red.value = smooth(1, 6, t) * (1 - smooth(T1, T1 + 3, t)); u.hot.value = smooth(T1 + 1, T2, t); }
+  else { n.now = base * (1 - .15 * smooth(1, 7, t)) * (1 - k) + n.r * k; u.hot.value = .9 * smooth(2, 9, t); }
+  if (!n.fired) {
+    o.g.scale.setScalar(Math.max(n.now, 1e-3));
+    if (o.sys) for (const id of ['mercury', 'venus']) if (!sys[id].hidden && t < T1 && sys[id].g.position.length() < n.now) { sys[id].hidden = true; sys[id].g.visible = false; }
+    if (t >= T2) { n.fired = true; o.hidden = true; o.g.visible = false; hole.hidden = false; hole.g.visible = true; hole.s = n.r; }
+  }
+  hole.g.scale.setScalar(n.r); if (n.fired && !n.rdy && t > T2 + 1) { n.rdy = true; ui(); }
+  if (n.neb) { const a = t - T1; n.neb.visible = a > 0; n.neb.position.copy(n.fired ? hole.g.position : o.g.position); n.neb.scale.setScalar(n.big * (.9 + 1.1 * (1 - Math.exp(-Math.max(a, 0) * .14)))); n.neb.userData.fade.value = smooth(0, 4.5, a); n.neb.updateMatrixWorld(true); }
 }
 function boomSound() {
   if (!S.sound) return;
@@ -346,35 +375,45 @@ function boomSound() {
 let insp = null; const inspG = new THREE.Group(), inspSun = { value: new V3() }, qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), right = new V3(), UP = new V3(0, 1, 0); scene.add(inspG);
 function inspect(id) {
   if (insp) return; const g = makeBody(id, inspSun); if (g.userData.moons) g.userData.moons.visible = false; inspG.add(g); const kd = byId[id].k;
-  insp = { id, g, r: id === 'saturn' ? .11 : kd === 'hole' ? .085 : kd === 'neb' ? .24 : kd === 'con' ? .2 : id === 'crabpulsar' ? .06 : .15, d: .85, s: 0, q: camera.quaternion.clone(), vx: 0, vy: 0, was: [roomG.visible, sysG.visible, galG.visible] }; roomG.visible = sysG.visible = galG.visible = false;
+  insp = { id, g, r: id === 'saturn' ? .11 : kd === 'hole' ? .085 : kd === 'neb' ? .24 : kd === 'con' ? .2 : id === 'crabpulsar' || id === 'ns' ? .06 : kd === 'comet' ? .03 : kd === 'belt' ? .26 : kd === 'craft' ? .2 : .15, d: .85, s: 0, q: camera.quaternion.clone(), vx: 0, vy: 0, was: [roomG.visible, sysG.visible, galG.visible] }; roomG.visible = sysG.visible = galG.visible = false;
   g.position.copy(ahead(insp.d)); if (controls) { insp.cam = camera.position.clone(); insp.tgt = controls.target.clone(); controls.target.copy(g.position); controls.enabled = false; }
   document.body.classList.add('insp'); $('#iname').textContent = byId[id].name; $('#ihint').textContent = ar ? T('Obracaj telefon albo przeciągnij palcem. Rozsuń dwa palce, żeby powiększyć.', 'Gerät drehen oder mit dem Finger ziehen. Zwei Finger spreizen zum Vergrößern.', 'Turn your phone or drag with a finger. Spread two fingers to zoom in.') : T('Przeciągnij, żeby obrócić. Rozsuń dwa palce albo użyj kółka, żeby powiększyć.', 'Ziehen zum Drehen. Zwei Finger spreizen oder Mausrad zum Vergrößern.', 'Drag to rotate. Spread two fingers or use the wheel to zoom in.'); select(null);
 }
+// Lądowanie Apollo 11: makieta stoi w pokoju, można ją obejść
+function land() {
+  if (insp?.land) return insp.g.userData.restart(); endInspect(); const g = landing(shared.uT); inspG.add(g);
+  insp = { land: true, g, r: ar ? .42 : .5, s: 0, vx: 0, vy: 0, was: [roomG.visible, sysG.visible, galG.visible] }; roomG.visible = sysG.visible = galG.visible = false;
+  const p = ahead(ar ? 1.15 : 1.25, true); p.y = Math.max(.25, cp.y - (ar ? (innerHeight <= 520 ? .33 : .45) : .55)); g.position.copy(p); g.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z) - .5;
+  if (controls) { insp.cam = camera.position.clone(); insp.tgt = controls.target.clone(); controls.target.copy(p).setY(p.y - (innerWidth < innerHeight ? 0 : .1)); const v = cp.clone().sub(p).setY(0).normalize(); camera.position.copy(p).addScaledVector(v, innerWidth < innerHeight ? 1.25 : .95).setY(p.y + .42); }
+  document.body.classList.add('insp'); $('#iname').textContent = T('Lądowanie na Księżycu', 'Mondlandung', 'Moon landing'); $('#again').hidden = false; select(null);
+}
+function tickLand(dt) { const i = insp; i.s += (i.r - i.s) * (1 - Math.exp(-dt * 8)); i.g.scale.setScalar(Math.max(i.s, 1e-3)); if (!ptr.size) { i.vx *= Math.exp(-dt * 3.5); i.g.rotation.y += i.vx * dt; } i.g.userData.tick(dt); if ($('#ihint').textContent !== i.g.userData.text) $('#ihint').textContent = i.g.userData.text; }
 function endInspect() {
-  if (!insp) return; inspG.clear(); [roomG.visible, sysG.visible, galG.visible] = insp.was; if (controls) { controls.target.copy(insp.tgt); controls.enabled = true; } insp = null; document.body.classList.remove('insp'); ui();
+  if (!insp) return; inspG.clear(); $('#again').hidden = true; if (insp.land) insp.g.traverse(m => { m.geometry?.dispose(); m.material?.dispose?.(); }); [roomG.visible, sysG.visible, galG.visible] = insp.was; if (controls) { controls.target.copy(insp.tgt); if (insp.cam) camera.position.copy(insp.cam); controls.enabled = true; } insp = null; document.body.classList.remove('insp'); ui();
 }
 function tickInspect(dt) {
+  if (insp.land) return tickLand(dt);
   const i = insp; i.s += (i.r - i.s) * (1 - Math.exp(-dt * 10)); i.g.scale.setScalar(Math.max(i.s, 1e-3)); i.g.position.copy(ahead(i.d));
   // ruch urządzenia liczy się podwójnie: pół obrotu telefonem pokazuje całą planetę
   qa.copy(i.q).invert().premultiply(camera.quaternion); i.q.copy(camera.quaternion); if (ar) i.g.quaternion.premultiply(qb.copy(qa).invert());
   right.set(1, 0, 0).applyQuaternion(camera.quaternion); const k = Math.exp(-dt * 3.5);
   if (!ptr.size) { i.vx *= k; i.vy *= k; } spin(i.vx * dt, i.vy * dt); if (ptr.size) i.vx = i.vy = 0;
   camera.getWorldPosition(cp); inspSun.value.copy(i.g.position).addScaledVector(right, -2.2).addScaledVector(UP, 1.3).addScaledVector(tmp.copy(cp).sub(i.g.position).normalize(), 2.4);
-  i.g.updateMatrixWorld(true); i.g.userData.tick(byId[i.id].k === 'star' || byId[i.id].k === 'hole' ? dt : 0, clock);
+  i.g.updateMatrixWorld(true); i.g.userData.tick(['star', 'hole', 'comet'].includes(byId[i.id].k) ? dt : 0, clock);
 }
 function spin(x, y) { if (!insp) return; const u = tmp.set(0, 1, 0).applyQuaternion(camera.quaternion); insp.g.quaternion.premultiply(qb.setFromAxisAngle(u, x)).premultiply(qb.setFromAxisAngle(right, y)); }
 
 /* ---------- pętla ---------- */
 const lbl = {}; const labelsEl = $('#labels');
-function active() { return mode === 'room' ? objs : mode === 'intro' ? [] : mode === 'galaxy' ? gal.holes.filter(h => h.alive) : Object.values(sys); }
+function active() { return mode === 'room' ? objs : mode === 'intro' ? [] : mode === 'galaxy' ? gal.holes.filter(h => h.alive) : wdS.g.visible ? [...Object.values(sys), wdS] : Object.values(sys); }
 function tick(now) {
   const dt = Math.min(.1, last ? (now - last) / 1000 : .016); last = now; clock += dt; shared.uT.value = clock;
-  if (controls && !insp) controls.update(); camera.updateMatrixWorld();
+  if (controls && (!insp || insp.land)) controls.update(); camera.updateMatrixWorld();
   if (roomG.visible) {
     if (carry && sel && !sel.sys) { const p = ahead(Math.exp(+$('#dist').value)); sel.g.position.lerp(p, 1 - Math.exp(-dt * 11)); }
     const suns = objs.filter(o => o.k === 'star' && !o.hidden);
     for (const o of objs) {
-      if (nova && (o === nova.o || o === nova.hole)) { if (o.glow) o.glow.visible = !nova.fired && !o.hidden; if (o === nova.o || !nova.fired) continue; if (nova.t < 8) continue; if (!tHoles.includes(o)) o.r = nova.r; }
+      if (nova && (o === nova.o || o === nova.hole)) { if (o.glow) o.glow.visible = !nova.fired && !o.hidden; if (o === nova.o || !nova.fired) { if (o === nova.o) { o.g.updateMatrixWorld(true); o.g.userData.tick(dt, clock); } continue; } if (!nova.rdy) { o.g.updateMatrixWorld(true); o.g.userData.tick(dt, clock); continue; } if (!tHoles.includes(o)) o.r = nova.r; }
       o.s += (o.r - o.s) * (1 - Math.exp(-dt * 9)); o.g.scale.setScalar(Math.max(o.s, 1e-3));
       let best = null, bd = 1e9; for (const s of suns) { const d = s.g.position.distanceTo(o.g.position); if (d < bd) { bd = d; best = s; } }
       tmp.copy(best ? best.g.position : cp.set(-3, 4.5, 4)); o.sunU.value.lerp(tmp, 1 - Math.exp(-dt * 5));
@@ -386,11 +425,13 @@ function tick(now) {
     simT += dt * 1000 * SPEEDS[S.speed][0]; if (Math.abs(simT) > 6e12) simT = Date.now();
     sysG.updateMatrixWorld(true); sysIn.getWorldPosition(sysSun.value);
     for (const o of Object.values(sys)) {
-      if (o.k === 'hole') continue;
-      if (o.line) { mapAU(helio(byId[o.id], simT, o.g.position)); o.line.visible = S.orbits && !gone.length; }
+      if (o.hidden && o.small) { o.line.visible = false; continue; }
+      if (o.small) { where(byId[o.id], simT, o.g.position); const u = o.g.userData, au = o.g.position.length(); if (u.act) u.act.value = 1 - smooth(1.2, 5, au); mapAU(o.g.position); o.line.visible = S.orbits; } // warkocz rośnie dopiero blisko Słońca
+      else if (o.line) { mapAU(helio(byId[o.id], simT, o.g.position)); o.line.visible = S.orbits && !gone.length; }
       if (!(nova && o === nova.o)) o.g.scale.setScalar(sysRadius(o.id));
       o.g.updateMatrixWorld(true); o.g.userData.tick(dt * (S.speed ? 1 : 0), clock);
     }
+    kuiper.rotation.y = (simT / 3155760e4 / 290 * 6.2832) % 6.2832; if (wdS.g.visible) { wdS.g.updateMatrixWorld(true); wdS.g.userData.tick(dt, clock); }
     sysGlow.visible = mode === 'system' && !nova?.fired; sysGlow.position.set(sysG.position.x, .002, sysG.position.z); sysGlow.scale.setScalar(2.6 * S.scale);
     const d = new Date(simT); $('#date').textContent = d.toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' });
   } else sysGlow.visible = false;
@@ -402,11 +443,12 @@ function tick(now) {
 }
 const box = new V3(); let tv0 = true;
 function tidalVis(on) { if (on === tv0) return; tv0 = on; tidalG.visible = on; cracks.visible = on && cr.grow > 0; if (!on) burst.visible = boom.visible = false; }
+const wide = o => (o.name || byId[o.id].name).length * 7.2 + 8;
 function labels() {
   const W = innerWidth, Hh = innerHeight, list = [];
   const src = !S.labels || mode === 'intro' ? [] : insp ? insp.g.userData.stars || [] : mode === 'galaxy' ? [...gal.holes.filter(h => h.alive), ...(gal.live ? [] : gal.marks)] : mode === 'room' ? objs.flatMap(o => o.g.userData.stars && !o.hidden ? [o, ...(sel === o || objs.length < 4 ? o.g.userData.stars : [])] : [o]) : active();
   for (const o of src) {
-    if (o.hidden || !o.g.visible || (mode === 'room' && o.k === 'hole' && nova)) continue;
+    if (o.hidden || !o.g.visible || (nova && !nova.rdy && o === nova.hole)) continue;
     o.g.getWorldPosition(box); if (o.k === 'con') box.y += o.r * .9; camera.getWorldPosition(cp); const d = cp.distanceTo(box), r = o.name ? .012 : o.k === 'con' ? .05 : o.g.getWorldScale(tmp).x;
     const h = r / Math.tan(Math.atan(1 / camera.projectionMatrix.elements[5])) / d * Hh / 2; box.project(camera);
     if (box.z > 1 || box.z < -1 || Math.abs(box.x) > 1.1 || Math.abs(box.y) > 1.1) continue;
@@ -415,7 +457,7 @@ function labels() {
   list.sort((a, b) => b.y - a.y);
   const put = [], seen = new Set();
   for (const l of list) {
-    const y0 = l.y; for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < 74 && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
+    const y0 = l.y; for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < Math.max(74, (wide(q.o) + wide(l.o)) / 2) && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
     put.push(l); l.o.ly = (l.o.ly ?? l.y - y0) + (l.y - y0 - (l.o.ly ?? l.y - y0)) * .15; l.sy = y0 + l.o.ly; const key = l.o.key ??= THREE.MathUtils.generateUUID(); seen.add(key);
     let e = lbl[key]; if (!e) { e = lbl[key] = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); labelsEl.append(e); }
     const nmT = l.o.name || byId[l.o.id].name, sbT = l.o.name ? l.o.sub : l.o.gal ? '' : metres(l.d); if (e.firstChild.textContent !== nmT) e.firstChild.textContent = nmT; if (e.lastChild.textContent !== sbT) e.lastChild.textContent = sbT; e.className = l.o.name ? 'st' : ''; e.style.transform = `translate(${l.x.toFixed(1)}px,${l.sy.toFixed(1)}px) translate(-50%,-100%)`;
@@ -529,8 +571,9 @@ function down(e) {
 function move(e) {
   if (insp && ptr.has(e.pointerId)) {
     const p = ptr.get(e.pointerId), dx = e.clientX - p[0], dy = e.clientY - p[1]; ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (insp.land && controls) return; if (insp.land && ptr.size === 1) { insp.g.rotation.y += dx * .008; insp.fx = dx * .45; return; }
     if (ptr.size === 1) { spin(dx * .008, dy * .008); insp.fx = dx * .45; insp.fy = dy * .45; }
-    else { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); insp.r = clamp(insp.r * d / (pinch || d), .04, .42); pinch = d; } return;
+    else { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); insp.r = clamp(insp.r * d / (pinch || d), .04, insp.land ? 1.6 : .42); pinch = d; } return;
   }
   if (!ptr.has(e.pointerId)) return; const p = ptr.get(e.pointerId); moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]);
   if (ptr.size === 2) {
@@ -574,6 +617,7 @@ function thumb(b) { // miniatura na półce
   else if (b.k === 'neb') { s.background = `radial-gradient(circle at 50% 50%,${b.th[2]} 0,#0000 34%),radial-gradient(circle at 34% 40%,${b.th[0]} 0,#0000 62%),radial-gradient(circle at 68% 62%,${b.th[1]} 0,#0000 66%)`; s.filter = 'blur(1.2px)'; }
   else if (b.k === 'con') { const X = b.stars.map(q => -q[1] * 15 * Math.cos(b.stars[0][2] * .01745)), Y = b.stars.map(q => -q[2]), x0 = Math.min(...X), y0 = Math.min(...Y), k = 40 / Math.max(Math.max(...X) - x0, Math.max(...Y) - y0), ox = 23 - (Math.max(...X) - x0) * k / 2, oy = 23 - (Math.max(...Y) - y0) * k / 2, P = X.map((x, n) => [(x - x0) * k + ox, (Y[n] - y0) * k + oy]);
     let l = ''; for (let n = 0; n < b.lines.length; n += 2) l += `M${P[b.lines[n]]}L${P[b.lines[n + 1]]}`; i.innerHTML = `<svg viewBox="0 0 46 46"><path d="${l}" stroke-width="1"/>${P.map((p, n) => `<circle cx="${p[0]}" cy="${p[1]}" r="${2.9 - b.stars[n][4] * .45}" fill="currentColor" stroke="none"/>`).join('')}</svg>`; }
+  else if (ICON[b.k] || b.k === 'craft') i.innerHTML = `<svg viewBox="0 0 46 46" stroke="${b.color}">${ICON[b.k] || ICON[b.id === 'roadster' ? 'roadster' : 'voyager']}</svg>`;
   else s.backgroundImage = `radial-gradient(circle at 34% 30%,#fff3 0,#0000 45%,#000b 100%),url(textures/${b.tex}.jpg)`;
   return i;
 }
@@ -603,8 +647,8 @@ $('#dist').oninput = e => { if (!sel || carry) return; grav.rest = false; camera
 for (const i of document.querySelectorAll('input[type=range]')) { i.addEventListener('pointerdown', () => busy = true); i.addEventListener('change', () => { busy = false; save(); }); }
 $('#carry').onclick = () => { carry = !carry; grav.rest = false; if (carry) $('#dist').value = Math.log(clamp(+Math.exp(+$('#dist').value), .4, 1.2)); const d = $('#dist').value; ui(); if (carry) $('#dist').value = d; else save(); };
 $('#del').onclick = () => { if (nova && (sel === nova.o || sel === nova.hole)) restore(); else if (sel?.gal) { const o = sel; endTidal(); select(null); gal.remove(o); ui(); } else if (sel) removeObj(sel); save(); };
-$('#look').onclick = () => sel && inspect(sel.id); $('#done').onclick = endInspect;
-addEventListener('wheel', e => { if (insp) insp.r = clamp(insp.r * Math.exp(-e.deltaY * .0015), .04, .42); });
+$('#look').onclick = () => sel && inspect(sel.id); $('#done').onclick = endInspect; $('#land').onclick = $('#again').onclick = land;
+addEventListener('wheel', e => { if (insp && !insp.land) insp.r = clamp(insp.r * Math.exp(-e.deltaY * .0015), .04, .42); });
 $('#close').onclick = () => select(null);
 $('#act').onclick = startTidal; $('#slow').onclick = () => { slowmo = slowmo < 1 ? 1 : .25; ui(); }; $('#back').onclick = endTidal;
 $('#nova').onclick = startNova; $('#rip').onclick = rip; $('#undo').onclick = () => restore();
@@ -624,7 +668,7 @@ $('#clear').onclick = () => { restore(true); objs.slice().forEach(removeObj); $(
 $('#dim').value = S.dim; $('#dim').oninput = e => { S.dim = +e.target.value; save(); };
 $('#o-forces').checked = grav.on = S.forces; $('#o-forces').onchange = e => { S.forces = grav.on = e.target.checked; if (!S.forces) grav.reset(); ui(); save(); };
 const gridUi = () => { grav.grid.visible = S.grid; $('#grid').setAttribute('aria-pressed', S.grid); }; $('#grid').onclick = () => { S.grid = !S.grid; gridUi(); save(); }; gridUi();
-for (const k of ['labels', 'orbits', 'sound']) { const c = $('#o-' + k); c.checked = S[k]; c.onchange = () => { S[k] = c.checked; save(); }; }
+for (const k of ['labels', 'orbits', 'sound', 'small']) { const c = $('#o-' + k); c.checked = S[k]; c.onchange = () => { S[k] = c.checked; if (k === 'small') smallVis(); save(); }; }
 $('#o-bg').checked = S.bg === 'sky'; $('#o-bg').onchange = e => { S.bg = e.target.checked ? 'sky' : 'room'; studioBg(); save(); };
 $('#go').onclick = goAR;
 $('#try').onclick = () => { enter(); if (!objs.length) starter(); $('#bgrow').hidden = false; };
@@ -644,4 +688,4 @@ if (window.top !== window) $('#arlic2').hidden = true;
 }
 studio(); setMode('intro');
 { const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
-window.kosmos = { fit, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
+window.kosmos = { fit, land, wdS, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };

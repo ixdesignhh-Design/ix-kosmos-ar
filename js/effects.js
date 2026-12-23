@@ -106,11 +106,11 @@ export function sparks(N = 2600) {
     b.set([Math.random(), Math.random(), Math.random()], i * 3);
   }
   g.setAttribute('aD', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('aS', new THREE.InstancedBufferAttribute(b, 3));
-  const u = { uP: { value: 0 }, uAsp: { value: 1 } };
+  const u = { uP: { value: 0 }, uAsp: { value: 1 }, uK: { value: 1 } }; // uK: 1 = iskry wracają do czarnej dziury, 0 = odlatują
   const mk = side => new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { ...u, uSide: { value: side } }, vertexShader: `uniform float uSide;attribute vec4 aD;attribute vec3 aS;uniform float uP,uAsp;varying vec2 vQ;varying vec3 vC;varying float vA;
+    uniforms: { ...u, uSide: { value: side } }, vertexShader: `uniform float uSide;attribute vec4 aD;attribute vec3 aS;uniform float uP,uAsp,uK;varying vec2 vQ;varying vec3 vC;varying float vA;
     vec3 at(float t){float r=aD.w*(1.-exp(-1.5*t))/1.5;
-     float pull=smoothstep(3.+aS.y*5.,9.+aS.y*5.,t);r=mix(r,.02,pull);
+     float pull=smoothstep(3.+aS.y*5.,9.+aS.y*5.,t)*uK;r=mix(r,.02,pull);
      float an=.35*t*(.3+aS.x)+pull*7.*(1.-aS.z*.5);vec3 d=aD.xyz;d.y*=1.-pull*.7;
      float c=cos(an),s=sin(an);d=vec3(c*d.x-s*d.z,d.y,s*d.x+c*d.z);
      return d*r+vec3(sin(t*1.3+aS.x*20.),sin(t+aS.y*20.)-.4,cos(t*1.1+aS.z*20.))*.05*min(t,2.);}

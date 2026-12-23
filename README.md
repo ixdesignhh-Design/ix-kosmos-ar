@@ -9,6 +9,9 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/tidal.js` symulacja rozrywania planet i księżyców (przycisk Działaj)
 - `js/gravity.js` siły między planetami: ucieczka księżyców, pływy, żar Słońca, zderzenia, siatka grawitacji
 - `js/catalog.js` gwiazdy, egzoplanety, czarne dziury, mgławice i gwiazdozbiory (dane i opisy)
+- `js/small.js` komety, Pas Kuipera, sondy Voyager, Tesla Roadster (orbity NASA JPL Horizons, stan na 23.12.2026)
+- `js/fate.js` koniec gwiazdy zależny od masy: biały karzeł, gwiazda neutronowa albo czarna dziura
+- `js/landing.js` makieta lądowania Apollo 11
 - `js/deep.js` tekstury egzoplanet, mgławice 3D, gwiazdozbiory
 - `js/galaxy.js` Droga Mleczna i zderzenia galaktyk
 - `js/effects.js` pęknięcia, iskry, tło podglądu

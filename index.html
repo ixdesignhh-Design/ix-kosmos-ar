@@ -40,6 +40,7 @@
         <label class="rng"><span>Przyciemnienie pokoju</span><input id="dim" type="range" min="0" max=".85" step="any"></label>
         <label class="sw"><span>Podpisy</span><input id="o-labels" type="checkbox"></label>
         <label class="sw"><span>Linie orbit</span><input id="o-orbits" type="checkbox"></label>
+        <label class="sw"><span>Komety i sondy w Układzie</span><input id="o-small" type="checkbox"></label>
         <label class="sw"><span>Siły między planetami</span><input id="o-forces" type="checkbox"></label>
         <label class="sw"><span>Dźwięk</span><input id="o-sound" type="checkbox"></label>
         <label class="sw" id="bgrow" hidden><span>Tło: gwiazdy</span><input id="o-bg" type="checkbox"></label>
@@ -48,7 +49,7 @@
       </div></details>
   </div>
   <p id="track" role="status" hidden></p>
-  <div id="ibar"><h2 id="iname"></h2><p id="ihint"></p><button id="done" class="main">Gotowe</button></div>
+  <div id="ibar"><h2 id="iname"></h2><p id="ihint"></p><div class="row"><button id="again" hidden>Jeszcze raz</button><button id="done" class="main">Gotowe</button></div></div>
   <p id="toast" role="status" hidden></p>
   <div id="scl" class="scl" hidden></div>
   <div class="dock">
@@ -56,6 +57,7 @@
     <section id="card" class="scroll" hidden>
       <div class="hd"><h2 id="name"></h2><button id="close" class="ic" aria-label="Zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <button id="look" class="main">Obejrzyj z każdej strony</button>
+      <button id="land" class="fire" hidden>Lądowanie na Księżycu</button>
       <details id="info"><summary>Fakty i ciekawostka</summary><dl id="facts"></dl><p id="note"></p></details>
       <div id="own">
         <label class="rng" id="sizerow"><span>Średnica <b id="sizev"></b></span><input id="size" type="range" min="-3.9" max=".4" step="any"></label>
@@ -63,7 +65,7 @@
         <label class="rng" id="distrow"><span>Odległość ode mnie <b id="distv"></b></span><input id="dist" type="range" min="-1.386" max="2.08" step="any"></label>
         <div class="row"><button id="carry">Weź do ręki</button><button id="del">Usuń</button></div>
       </div>
-      <button id="nova" class="fire">Zapadnij Słońce</button>
+      <button id="nova" class="fire">Pokaż koniec Słońca</button>
     </section>
     <section class="only-room scroll" id="cats" aria-label="Kategorie"></section>
     <section class="only-room scroll" id="shelf" aria-label="Dodaj obiekt"></section>
@@ -83,7 +85,7 @@
   <div class="ah"><img src="ix-logo.png" alt="IX" width="72" height="72"><div><h2 id="abt">IX AI Software</h2><p>Autor aplikacji Kosmos w pokoju</p></div></div>
   <p>Planety, Słońce i czarne dziury w Twoim pokoju, w przeglądarce telefonu i tabletu. Bez instalowania. Obraz z aparatu jest przetwarzany na urządzeniu i nigdzie nie jest wysyłany.</p>
   <h3>Co jest prawdziwe</h3>
-  <p>Dane planet, ich dzisiejsze położenie i sposób, w jaki czarna dziura zagina światło. W pokoju i w Galaktyce rozmiary i masy są umowne, a czas przyspieszony, żeby działanie grawitacji było widać. Powierzchni planet pozasłonecznych nikt jeszcze nie widział, więc ich wygląd to wizja artystyczna. Mgławice są uproszczonymi modelami.</p>
+  <p>Dane planet, ich dzisiejsze położenie, orbity komet i sond (NASA JPL Horizons) i sposób, w jaki czarna dziura zagina światło. W pokoju i w Galaktyce rozmiary i masy są umowne, a czas przyspieszony, żeby działanie grawitacji było widać. Powierzchni planet pozasłonecznych nikt jeszcze nie widział, więc ich wygląd to wizja artystyczna. Mgławice są uproszczonymi modelami.</p>
   <h3>Wykorzystane materiały</h3>
   <p>Tekstury: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (CC BY 4.0). Grafika 3D: three.js (MIT). Font: Jost (OFL). <span id="arlic2">AR: 8th Wall, © 2026 Niantic Spatial, Inc., <a href="lib/xr/LICENSE" target="_blank" rel="noopener">licencja</a>.</span></p>
   <p class="cp">© 2026 IX AI Software</p>

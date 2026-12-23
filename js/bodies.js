@@ -3,6 +3,7 @@ import { byId, MOONS } from './data.js';
 import { NOISE, COSMOS } from './glsl.js';
 import { planetCanvas, nebula, constellation } from './deep.js';
 import { kindOf, FLOW } from './planets.glsl.js';
+import { makeSmall } from './small.js';
 
 const loader = new THREE.TextureLoader();
 const cache = {};
@@ -114,7 +115,7 @@ void main(){float r=length(vL.xy);vec4 c;
  float lit=mix(.12+uAmb*.5,1.05,s);
  gl_FragColor=vec4(c.rgb*lit*c.a,c.a);}`;
 
-const SUN_FS = `varying vec2 vUv;varying vec3 vN,vW,vL;uniform sampler2D uMap;uniform float uT,uHot;uniform vec3 uA,uB,uD;uniform float uCell;${NOISE}
+const SUN_FS = `varying vec2 vUv;varying vec3 vN,vW,vL;uniform sampler2D uMap;uniform float uT,uHot,uRed;uniform vec3 uA,uB,uD;uniform float uCell;${NOISE}
 void main(){
  vec3 p=vL*3.2;float w=fbm(p+vec3(0.,uT*.12,uT*.05));
  vec2 o=vec2(w-.5,vn(p*1.7-uT*.15)-.5)*.022;
@@ -131,6 +132,7 @@ void main(){
   l=g1*.75+g2*.62+smoothstep(.5,.72,g1)*.25-.2;
   c=mix(uA,uB,smoothstep(.12,.52,l));c=mix(c,uD,smoothstep(.45,.9,l));c+=uB*pow(1.-nv,2.6)*.7;c*=.86+.24*nv;
  #endif
+ c=mix(c,mix(vec3(.5,.05,.01),vec3(1.,.5,.2),smoothstep(.3,.95,dot(c,vec3(.4,.4,.2)))),uRed);
  c=mix(c,vec3(1.,.95,.88),uHot*.85);
  gl_FragColor=vec4(c,1.);}`;
 // nadolbrzymy nie są idealnymi kulami: powierzchnia faluje
@@ -140,7 +142,7 @@ void main(){vUv=uv;vL=position;float d=(fbm(position*1.5+vec3(uT*.05,uT*.03,-uT*
 const BILL_VS = `varying vec2 vP;uniform float uSize;void main(){vP=position.xy;
  vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.);float s=length(modelMatrix[0].xyz);
  c.xy+=position.xy*uSize*s;gl_Position=projectionMatrix*c;}`;
-const CORONA_FS = `varying vec2 vP;uniform float uT,uSize,uHot;uniform vec3 uA,uB,uD;${NOISE}
+const CORONA_FS = `varying vec2 vP;uniform float uT,uSize,uHot,uRed;uniform vec3 uA,uB,uD;${NOISE}
 void main(){float r=length(vP)*uSize;if(r>uSize)discard;
  vec2 d=vP/max(length(vP),1e-4);
  float ray=fbm(vec3(d*2.6,uT*.13))*1.15+vn(vec3(d*9.,uT*.25-r*.8))*.3;
@@ -152,7 +154,7 @@ void main(){float r=length(vP)*uSize;if(r>uSize)discard;
  #ifdef STAR
   c=mix(mix(uA,uB,.6),uD,smoothstep(.35,1.,g));
  #endif
- c=mix(c,vec3(1.,.93,.82),uHot*.7);
+ c=mix(c,vec3(1.,.28,.08),uRed*.85);c=mix(c,vec3(1.,.93,.82),uHot*.7);
  gl_FragColor=vec4(c*a,a*.72);}`;
 
 const FLOOR_FS = `varying vec2 vUv;uniform float uI;uniform vec3 uC;void main(){float r=length(vUv-.5)*2.;float a=pow(max(1.-r,0.),2.2)*uI;gl_FragColor=vec4(uC*a,0.);}`;
@@ -230,23 +232,23 @@ function jets(str, col, len, wid, from) {
   m.frustumCulled = false; m.renderOrder = 4; return m;
 }
 function star(b) {
-  const g = new THREE.Group(), axis = new THREE.Group(), hot = { value: 0 }, col = Object.fromEntries(['uA', 'uB', 'uD'].map((k, i) => [k, { value: new THREE.Vector3(...b.c[i]) }])); axis.rotation.z = b.tilt * Math.PI / 180; g.add(axis);
-  const ball = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ defines: { STAR: 1 }, vertexShader: STAR_VS, fragmentShader: SUN_FS, uniforms: { uMap: { value: tex('sun') }, uT: shared.uT, uHot: hot, uCell: { value: b.cell || 1 }, uLump: { value: b.lump || 0 }, ...col } }));
-  const cor = new THREE.Mesh(QUAD, new THREE.ShaderMaterial({ ...PREMUL, defines: { STAR: 1 }, vertexShader: BILL_VS, fragmentShader: CORONA_FS, uniforms: { uT: shared.uT, uSize: { value: b.cor || 3 }, uHot: hot, ...col } }));
+  const g = new THREE.Group(), axis = new THREE.Group(), hot = { value: 0 }, red = { value: 0 }, col = Object.fromEntries(['uA', 'uB', 'uD'].map((k, i) => [k, { value: new THREE.Vector3(...b.c[i]) }])); axis.rotation.z = b.tilt * Math.PI / 180; g.add(axis);
+  const ball = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ defines: { STAR: 1 }, vertexShader: STAR_VS, fragmentShader: SUN_FS, uniforms: { uMap: { value: tex('sun') }, uT: shared.uT, uHot: hot, uRed: red, uCell: { value: b.cell || 1 }, uLump: { value: b.lump || 0 }, ...col } }));
+  const cor = new THREE.Mesh(QUAD, new THREE.ShaderMaterial({ ...PREMUL, defines: { STAR: 1 }, vertexShader: BILL_VS, fragmentShader: CORONA_FS, uniforms: { uT: shared.uT, uSize: { value: b.cor || 3 }, uHot: hot, uRed: red, ...col } }));
   cor.frustumCulled = false; g.add(cor); axis.add(ball); const lp = b.loops ? loops() : null; if (lp) ball.add(lp.g);
   if (b.flat) axis.scale.y = b.flat;
   if (b.beam) { const h = new THREE.Group(); h.rotation.z = .6; h.add(jets({ value: 1 }, [.45, .7, 1], 9, 1.7, .8)); ball.add(h); }
-  g.userData = { b, ball, hot, tick(dt, t) { ball.rotation.y += b.spin * dt; if (b.pul) axis.scale.setScalar(1 + b.pul * Math.sin(t * 1.4)); lp?.tick(t); } };
+  g.userData = { b, ball, hot, red, tick(dt, t) { ball.rotation.y += b.spin * dt; if (b.pul) axis.scale.setScalar(1 + b.pul * Math.sin(t * 1.4)); lp?.tick(t); } };
   return g;
 }
 function sun(b) {
-  const g = new THREE.Group(), hot = { value: 0 };
+  const g = new THREE.Group(), hot = { value: 0 }, red = { value: 0 };
   const ball = new THREE.Mesh(SPHERE, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: SUN_FS,
-    uniforms: { uMap: { value: tex(b.tex) }, uT: shared.uT, uHot: hot } }));
+    uniforms: { uMap: { value: tex(b.tex) }, uT: shared.uT, uHot: hot, uRed: red } }));
   const cor = new THREE.Mesh(QUAD, new THREE.ShaderMaterial({ ...PREMUL, vertexShader: BILL_VS, fragmentShader: CORONA_FS,
-    uniforms: { uT: shared.uT, uSize: { value: 3 }, uHot: hot } }));
+    uniforms: { uT: shared.uT, uSize: { value: 3 }, uHot: hot, uRed: red } }));
   const lp = loops(); cor.frustumCulled = false; g.add(ball, cor); ball.add(lp.g);
-  g.userData = { b, ball, hot, tick(dt, t) { ball.rotation.y += b.spin * dt; lp.tick(t); } };
+  g.userData = { b, ball, hot, red, tick(dt, t) { ball.rotation.y += b.spin * dt; lp.tick(t); } };
   return g;
 }
 
@@ -324,7 +326,7 @@ function hole(b) {
 }
 
 export function makeBody(id, sunU) {
-  const b = byId[id], g = id === 'sun' ? sun(b) : b.k === 'star' ? star(b) : b.k === 'hole' ? hole(b) : b.k === 'neb' ? nebula(b, shared.uT) : b.k === 'con' ? constellation(b, shared.uT) : planet(b, sunU);
+  const b = byId[id], g = id === 'sun' ? sun(b) : b.k === 'star' ? star(b) : b.k === 'hole' ? hole(b) : b.k === 'neb' ? nebula(b, shared.uT) : b.k === 'con' ? constellation(b, shared.uT) : ['comet', 'belt', 'craft'].includes(b.k) ? makeSmall(b, sunU, shared.uT) : planet(b, sunU);
   g.userData.id = id; return g;
 }
 export function floorGlow(col = [1, .5, .13]) {

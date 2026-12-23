@@ -26,7 +26,7 @@ export function tr(s) {
   return o;
 }
 export function setLang(l) { try { localStorage.setItem(KEY, l); } catch { } const u = new URL(location.href); u.searchParams.delete('lang'); if (u.href === location.href) location.reload(); else location.replace(u); }
-export function trBody(b) { if (b.name) b.name = tr(b.name); if (b.note) b.note = tr(b.note); if (b.facts) b.facts = b.facts.map(([k, v]) => [tr(k), trFact(v)]); if (b.stars) b.stars.forEach(s => s[0] = tr(s[0])); }
+export function trBody(b) { if (b.loc) return; if (b.name) b.name = tr(b.name); if (b.note) b.note = tr(b.note); if (b.facts) b.facts = b.facts.map(([k, v]) => [tr(k), trFact(v)]); if (b.stars) b.stars.forEach(s => s[0] = tr(s[0])); }
 // „Rigel, ok. 860 lat św.”: nazwa i liczba osobno
 const trFact = v => { const m = /^(.+), (ok\. .+ lat św\.)$/.exec(v); return m ? tr(m[1]) + ', ' + tr(m[2]) : tr(v); };
 

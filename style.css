@@ -118,4 +118,6 @@ body:not([data-mode=room]) .only-room,[data-mode=room] .only-sys,[data-mode=gala
 .panel{padding:7px 12px}.panel.only-sys{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;align-items:end}#galnote{margin:0 0 3px;font-size:12px}#aunote{margin:0;font-size:12px}.panel .seg button{min-height:34px;font-size:13px}.panel .seg small{font-size:11px}.panel .sw{min-height:32px;font-size:14px}.panel input[type=range]{height:28px}
 .has-sel .dock{left:auto;width:300px;grid-template-columns:minmax(0,1fr)}.has-sel #toast{max-width:calc(100% - var(--l) - var(--r) - var(--i) - 320px)}#card{max-height:calc(100dvh - var(--under) - 8px - var(--b))}
 .pop{top:calc(var(--e) + var(--t));max-height:calc(100dvh - 2*var(--e) - var(--t) - var(--b))}
+#ibar{right:auto;left:var(--l);width:min(270px,34vw);padding:0;justify-items:start;text-align:left;bottom:calc(10px + var(--b))}#ibar h2{font-size:19px}#ibar p{font-size:13px;line-height:1.3;margin:0 0 4px}#ibar button{min-width:0;min-height:36px;padding:0 14px;font-size:14px;white-space:nowrap}
 }
+.side{z-index:2}

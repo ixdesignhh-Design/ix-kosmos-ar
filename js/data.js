@@ -1,7 +1,9 @@
 // Dane ciał niebieskich. R = promień [km], el = elementy orbitalne J2000 (JPL):
 // a [AU], e, i, L, peryhelium, węzeł [°], przyrost L [°/stulecie].
 import { STARS, EXO, HOLES, HIDDEN, NEBULAE, CONST } from './catalog.js';
-import { tr, trBody } from './lang.js';
+import { SMALL } from './small.js';
+import { REMNANTS } from './fate.js';
+import { T, tr, trBody } from './lang.js';
 export const AU_KM = 149597870.7;
 export const BODIES = [
   { id:'sun', name:'Słońce', R:695700, r:.24, tilt:7.25, spin:.10, tex:'sun', color:'#ffb12e',
@@ -58,7 +60,8 @@ export const MOONS = {
 for (const b of BODIES) b.k = b.id === 'sun' ? 'star' : b.id === 'hole' ? 'hole' : 'planet';
 Object.assign(BODIES[0], { m: 1 });
 export const CATS = [['Układ', BODIES.filter(b => b.id !== 'hole')], ['Gwiazdy', STARS], ['Egzoplanety', EXO], ['Czarne dziury', [...HOLES, BODIES.find(b => b.id === 'hole')]], ['Mgławice', NEBULAE], ['Gwiazdozbiory', CONST]].map(([n, l]) => [tr(n), l]);
-export const byId = Object.fromEntries([...BODIES, ...STARS, ...EXO, ...HOLES, ...HIDDEN, ...NEBULAE, ...CONST].map(b => [b.id, b]));
+CATS.splice(1, 0, [T('Komety i sondy', 'Kometen und Sonden', 'Comets and probes'), SMALL]);
+export const byId = Object.fromEntries([...BODIES, ...STARS, ...EXO, ...HOLES, ...HIDDEN, ...SMALL, ...REMNANTS, ...NEBULAE, ...CONST].map(b => [b.id, b]));
 // Prawdziwe promienie [km] do porównywania wielkości, zgodne z opisami w katalogu (czarne dziury: horyzont).
 const SUN = 695700, EAR = 6371, JUP = 69911;
 const REAL = { betelgeuse: 760 * SUN, antares: 680 * SUN, vycma: 1400 * SUN, aldebaran: 45 * SUN, polaris: 45 * SUN, sirius: 1.7 * SUN, vega: 2.6 * SUN, rigel: 75 * SUN, proxima: .15 * SUN, siriusb: 6000, crabpulsar: 10,

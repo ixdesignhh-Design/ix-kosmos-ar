@@ -3,6 +3,7 @@ import { byId, MOONS } from './data.js';
 import { NOISE, COSMOS } from './glsl.js';
 import { planetCanvas, nebula, constellation } from './deep.js';
 import { kindOf, FLOW } from './planets.glsl.js';
+import { roomSpin } from './spin.js';
 import { makeSmall } from './small.js';
 
 const loader = new THREE.TextureLoader();
@@ -34,7 +35,7 @@ void main(){
  vec3 V=normalize(cameraPosition-vW),N=normalize(vN),L=normalize(uSun-vW);
  vec3 P=normalize(vL),glow,base=lin(surface(uMap,vUv,P,uT,glow)*uTint);
  float hot=max(uHeat,uBurn*.0);vec3 lava=vec3(0.);
- #if KIND>=5
+ #if KIND>=5&&KIND!=12
   // rozgrzewanie: woda i zieleń znikają, potem skorupa ciemnieje i pęka lawą
   float lum=dot(base,vec3(.4)),dry=max(smoothstep(.15,.6,uHeat),uBurn),rn=fbm(P*5.+3.);
   base=mix(base,mix(vec3(.2,.11,.055),vec3(.45,.29,.15),rn+lum*.6),dry*(KIND==8?.92:.4));
@@ -161,7 +162,7 @@ const FLOOR_FS = `varying vec2 vUv;uniform float uI;uniform vec3 uC;void main(){
 
 function planet(b, sunU, tint) {
   const g = new THREE.Group(), axis = new THREE.Group();
-  axis.rotation.z = b.tilt * Math.PI / 180; g.add(axis);
+  axis.rotation.z = b.tilt * Math.PI / 180; g.add(axis); const spin = roomSpin(tint ? '' : b.id) ?? b.spin;
   const at = new THREE.Vector4(...(b.atmo || [0, 0, 0, 0])), at0 = at.clone(), warm = new THREE.Vector4(1, .5, .18, 1),
     fx = { heat: { value: b.hot || 0 }, burn: { value: 0 }, ice: { value: 0 }, tide: { value: 0 }, pull: { value: new THREE.Vector3() }, hit: { value: new THREE.Vector4(0, 0, 0, -1) }, tail: { value: b.id === 'mercury' ? 1 : 0 }, atmo(h, bu) { const w = at0.w; at.copy(at0).lerp(warm, Math.min(1, h * 1.3)); at.w = b.gas ? w + h * .5 : w * (1 - .85 * Math.max(bu, 0)) + (b.atmo ? h * (1 - bu) * .4 : 0); this.tail.value = Math.max(b.id === 'mercury' ? 1 : 0, h > .12 ? Math.min(1.7, (h - .12) * 2.2) * (b.gas ? 1 : 1 - bu * .6) : 0); } }, C = { value: new THREE.Vector3() };
   const defines = { KIND: kindOf(b.id), SEED: (b.gen?.s || 0).toFixed(1), SPOT: 'vec2(.367,.388)' }; if (b.id === 'earth') defines.EARTH = 1; if (b.ring === 1) defines.RING = 1;
@@ -189,8 +190,8 @@ function planet(b, sunU, tint) {
     const m = planet({ ...byId.moon, name }, sunU, tn); m.scale.setScalar(r); moons.add(m); return { name, r, d, w, tint: tn, g: m, a: i * 2.1 + 1 };
   });
   const q = new THREE.Matrix4();
-  g.userData = { b, moons, list, ball, fx, tick(dt, t) {
-    ball.rotation.y += b.spin * dt;
+  g.userData = { b, moons, list, ball, axis, fx, tick(dt, t) {
+    ball.rotation.y += spin * dt;
     ball.getWorldPosition(C.value); rad.value = ball.getWorldScale(tmp).x;
     if (b.ring === 1) mat.uniforms.uInv.value.setFromMatrix4(q.extractRotation(ball.matrixWorld).transpose());
     if (moons.visible) for (const m of list) { const a = m.a - t * m.w; if (!m.dyn) m.g.position.set(Math.cos(a) * m.d, 0, Math.sin(a) * m.d); m.g.updateMatrixWorld(true); m.g.userData.tick(dt, t); }

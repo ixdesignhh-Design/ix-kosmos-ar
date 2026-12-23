@@ -1,22 +1,26 @@
 // Siły między planetami w trybie „Mój pokój”: księżyce, pływy, żar Słońca i swobodny ruch wielu ciał.
-// Masy są umowne (rosną z rozmiarem na ekranie), prawa ruchu prawdziwe: przyspieszenie ~ masa / odległość².
+// Swobodny ruch („Działaj”) liczy orbit.js: prawdziwe stosunki mas, Newton i poprawki Einsteina.
+// Księżyce i pływy działają w skali tego, co widać, więc tam masa rośnie z rozmiarem na ekranie.
 import * as THREE from 'three';
 import { byId } from './data.js';
 import { T, LANG } from './lang.js';
 import { Tidal } from './tidal.js';
+import { NBody } from './orbit.js';
 import { flash } from './effects.js';
 
 const V3 = THREE.Vector3, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const K = 5, a = new V3(), b = new V3(), c = new V3(), d = new V3(), q = new THREE.Quaternion();
+const a = new V3(), b = new V3(), c = new V3(), d = new V3(), q = new THREE.Quaternion();
 const gm = o => o.r * o.r * (o.k === 'star' ? .4 : o.k === 'hole' ? 3 : 1);
-const GM = o => gm(o) * (o.k === 'star' ? 6 : 1); // w swobodnym ruchu Słońce musi wyraźnie dominować
+const mass = o => o.m ?? byId[o.id].m ?? 0, compact = o => o.k === 'hole' || !!byId[o.id].dead, small = o => o.k === 'comet' || o.k === 'craft';
+export const mover = o => solid(o) || o.k === 'hole' || small(o);
+export const spread = (a, b) => b.k === 'hole' && a.k !== 'hole' ? b.r * 2.4 + a.r * 1.3 : 0; // odległość, w której czarna dziura b rozrywa a
 const NAMES = T({ mercury: ['Merkury', 'Merkurego'], venus: ['Wenus', 'Wenus'], earth: ['Ziemia', 'Ziemię'], moon: ['Księżyc', 'Księżyc'], mars: ['Mars', 'Marsa'], jupiter: ['Jowisz', 'Jowisza'], saturn: ['Saturn', 'Saturna'], uranus: ['Uran', 'Urana'], neptune: ['Neptun', 'Neptuna'], sun: ['Słońce', 'Słońce'], hole: ['Czarna dziura', 'czarną dziurę'], wd: ['Biały karzeł', 'białego karła'], ns: ['Gwiazda neutronowa', 'gwiazdę neutronową'] },
   { mercury: ['Der Merkur', 'den Merkur'], venus: ['Die Venus', 'die Venus'], earth: ['Die Erde', 'die Erde'], moon: ['Der Mond', 'den Mond'], mars: ['Der Mars', 'den Mars'], jupiter: ['Der Jupiter', 'den Jupiter'], saturn: ['Der Saturn', 'den Saturn'], uranus: ['Der Uranus', 'den Uranus'], neptune: ['Der Neptun', 'den Neptun'], sun: ['Die Sonne', 'die Sonne'], hole: ['Das Schwarze Loch', 'das Schwarze Loch'], wd: ['Der Weiße Zwerg', 'den Weißen Zwerg'], ns: ['Der Neutronenstern', 'den Neutronenstern'] },
   { mercury: ['Mercury', 'Mercury'], venus: ['Venus', 'Venus'], earth: ['Earth', 'Earth'], moon: ['The Moon', 'the Moon'], mars: ['Mars', 'Mars'], jupiter: ['Jupiter', 'Jupiter'], saturn: ['Saturn', 'Saturn'], uranus: ['Uranus', 'Uranus'], neptune: ['Neptune', 'Neptune'], sun: ['The Sun', 'the Sun'], hole: ['The black hole', 'the black hole'], wd: ['The white dwarf', 'the white dwarf'], ns: ['The neutron star', 'the neutron star'] });
 const FEM = new Set(['venus', 'earth', 'hole']); // [mianownik, biernik], a rodzaj: f, m lub n
-const nm = id => NAMES[id] ??= T(b => b.k === 'star' ? ['Gwiazda ' + b.name.replace('Gwiazda ', ''), 'gwiazdę ' + b.name.replace('Gwiazda ', '')] : b.k === 'hole' ? ['Czarna dziura ' + b.name, 'czarną dziurę ' + b.name] : ['Planeta ' + b.name, 'planetę ' + b.name],
-  b => b.k === 'star' ? (/stern$/.test(b.name) ? ['Der ' + b.name, 'den ' + b.name] : ['Der Stern ' + b.name, 'den Stern ' + b.name]) : b.k === 'hole' ? ['Das Schwarze Loch ' + b.name, 'das Schwarze Loch ' + b.name] : ['Der Planet ' + b.name, 'den Planeten ' + b.name],
-  b => b.k === 'star' ? (/Star$/.test(b.name) ? ['The ' + b.name, 'the ' + b.name] : ['The star ' + b.name, 'the star ' + b.name]) : b.k === 'hole' ? ['The black hole ' + b.name, 'the black hole ' + b.name] : ['The planet ' + b.name, 'the planet ' + b.name])(byId[id]);
+const nm = id => NAMES[id] ??= T(b => b.loc ? [b.name, b.name] : b.k === 'star' ? ['Gwiazda ' + b.name.replace('Gwiazda ', ''), 'gwiazdę ' + b.name.replace('Gwiazda ', '')] : b.k === 'hole' ? ['Czarna dziura ' + b.name, 'czarną dziurę ' + b.name] : ['Planeta ' + b.name, 'planetę ' + b.name],
+  b => b.loc ? [b.name, b.name] : b.k === 'star' ? (/stern$/.test(b.name) ? ['Der ' + b.name, 'den ' + b.name] : ['Der Stern ' + b.name, 'den Stern ' + b.name]) : b.k === 'hole' ? ['Das Schwarze Loch ' + b.name, 'das Schwarze Loch ' + b.name] : ['Der Planet ' + b.name, 'den Planeten ' + b.name],
+  b => b.loc ? [b.name, b.name] : b.k === 'star' ? (/Star$/.test(b.name) ? ['The ' + b.name, 'the ' + b.name] : ['The star ' + b.name, 'the star ' + b.name]) : b.k === 'hole' ? ['The black hole ' + b.name, 'the black hole ' + b.name] : ['The planet ' + b.name, 'the planet ' + b.name])(byId[id]);
 const gen = id => id === 'sun' ? 'n' : FEM.has(id) || !['wd', 'mercury', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'].includes(id) ? 'f' : 'm';
 // księżyce: „Mond” i „Moon” potrzebują rodzajnika, nazwy własne nie
 const moon = (n, acc) => n === 'Mond' ? (acc ? 'den Mond' : 'Der Mond') : LANG === 'en' && n === 'Moon' ? (acc ? 'the Moon' : 'The Moon') : n;
@@ -37,15 +41,15 @@ class Trail {
 function grid() {
   const N = 40, S = 160, L = 2.6, P = []; for (let i = 0; i <= N; i++) for (let j = 0; j < S; j++) { const x = (i / N * 2 - 1) * L, y0 = (j / S * 2 - 1) * L, y1 = ((j + 1) / S * 2 - 1) * L; P.push(x, 0, y0, x, 0, y1, y0, 0, x, y1, 0, x); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uM: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) } },
-    vertexShader: `uniform vec4 uM[24];varying float vD,vR;void main(){vec4 w=modelMatrix*vec4(position,1.);float h=0.;for(int i=0;i<24;i++){if(uM[i].w<=0.)break;h+=uM[i].w/(length(w.xz-uM[i].xz)+.09);}h=1.5*h/(1.+h*.9);w.y-=h;vD=h;vR=length(position.xz)/2.6;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uW: { value: new THREE.Vector4() }, uK: { value: 0 }, uM: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) } },
+    vertexShader: `uniform vec4 uM[24],uW;uniform float uK;varying float vD,vR;void main(){vec4 w=modelMatrix*vec4(position,1.);float h=0.;for(int i=0;i<24;i++){if(uM[i].w<=0.)break;h+=uM[i].w/(length(w.xz-uM[i].xz)+.09);}h=1.5*h/(1.+h*.9);if(uW.z>0.){vec2 q=w.xz-uW.xy;float R=length(q);h+=uW.z*cos(2.*atan(q.y,q.x)+uK*R-uW.w)*smoothstep(.1,.45,R)/(.5+R);}w.y-=h;vD=h;vR=length(position.xz)/2.6;gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader: `varying float vD,vR;void main(){float a=smoothstep(1.,.55,vR)*(.22+min(vD,.9)*.8);gl_FragColor=vec4(mix(vec3(.45,.68,1.),vec3(1.,.55,.16),smoothstep(.12,.75,vD)),a);}` }));
   m.frustumCulled = false; m.visible = false; m.renderOrder = -2; return m;
 }
 
 export class Gravity {
   constructor(root, objs, say) {
-    Object.assign(this, { root, objs, say, on: true, free: false, lost: [], trails: new Map(), said: {} });
+    Object.assign(this, { root, objs, say, on: true, free: false, lost: [], events: [], trails: new Map(), said: {}, nb: new NBody(), up: new V3(0, 1, 0) });
     this.crash = new Tidal(root); this.crash.fixed = true; this.grid = grid(); root.add(this.grid);
     this.sparks = Array.from({ length: 4 }, () => { const m = flash(); m.userData.t = 9; root.add(m); return m; }); this.gy = null;
   }
@@ -54,14 +58,24 @@ export class Gravity {
   hit(p, r) { const m = this.sparks.reduce((x, y) => y.userData.t > x.userData.t ? y : x); m.position.copy(p); m.scale.setScalar(clamp(r * 4, .08, .8)); m.userData.t = 0; m.visible = true; }
   mark(o, p) { const u = o.g.userData; if (!u.fx) return; a.copy(p).sub(o.g.position).normalize().applyQuaternion(u.ball.getWorldQuaternion(q).invert()); u.fx.hit.value.set(a.x, a.y, a.z, this.now); }
 
-  /* „Działaj” bez czarnej dziury: prawdziwy ruch wielu ciał */
-  release() {
-    const L = this.objs.filter(o => !o.hidden && solid(o)), M = L.reduce((x, o) => GM(o) > GM(x) ? o : x), tot = L.reduce((s, o) => s + GM(o), 0), mv = new V3(); this.free = true; this.mid = M.g.position.clone();
-    for (const o of L) { o.home ??= o.g.position.clone(); o.vel = new V3(); if (o === M) continue; a.copy(o.g.position).sub(M.g.position); const r = Math.max(a.length(), .05); b.set(a.z, 0, -a.x); if (b.lengthSq() < 1e-5) b.set(1, 0, 0); o.vel.copy(b.normalize()).multiplyScalar(Math.sqrt(K * (GM(M) + GM(o)) / r) * .96); mv.addScaledVector(o.vel, GM(o) / tot); }
-    for (const o of L) o.vel.sub(mv);
+  /* „Działaj”: ruch wielu ciał. Każde przyciąga każde: planety, gwiazdy i czarne dziury. */
+  release(up, given, unit) {
+    const L = this.objs.filter(o => !o.hidden && mover(o)), S = this.nb; if (up) this.up.copy(up); this.free = true;
+    for (const o of L) { o.home ??= o.g.position.clone(); o.vel = new V3(); } this.pack(L); const O = S.start(this.up.toArray(), b => b.o.ecc ?? .12); if (!O.length) return;
+    // Tempo: najszerszy obieg trwa ok. 8 s, ale najciaśniejszy nie krócej niż 2 s. Zmienia to tylko zegar, nie kształt torów.
+    const tot = S.B.reduce((s, b) => s + b.m, 0), slow = Math.max(...O.map(x => x.T)), fast = Math.min(...O.map(x => x.T)); S.G = given ? (unit ** 3) / S.B[0].m * 1.1 : (slow / clamp(8 * Math.max(1, 2 / (8 * fast / slow)), 8, 45)) ** 2;
+        this.size = Math.max(...O.map(x => x.d)); this.tight = O.reduce((x, y) => y.T < x.T ? y : x); this.tot = tot; this.light();
+    if (!given) S.start(this.up.toArray(), b => b.o.ecc ?? .12, S.G); S.B.forEach((b, i) => given ? b.o.vel.copy(given[i]).multiplyScalar(Math.sqrt(S.G * S.B[0].m / unit)) : b.o.vel.fromArray(b.v));
   }
+  // Prędkość światła w modelu. Przy czarnych dziurach wynika z ich rozmiaru na ekranie (promień Schwarzschilda = 2GM/c²).
+  // Bez nich jest dobrana tak, żeby najciaśniejsza orbita obracała się o ok. 6° na obieg, bo prawdziwy efekt byłby niewidoczny.
+  light() {
+    const S = this.nb, L = this.objs.filter(o => !o.hidden && compact(o) && o.k !== 'planet' && byId[o.id].m !== undefined && (o.k === 'hole' || byId[o.id].m > 1.3)), H = L.reduce((x, o) => !x || mass(o) > mass(x) ? o : x, null);
+    S.c2 = H && mass(H) > this.tot * .05 ? 2 * S.G * mass(H) * 2.6 / H.r : 6 * Math.PI * S.G * this.tight.M / (.105 * this.tight.d);
+  }
+  pack(L) { this.nb.load(L.map(o => { const b = o.nb ??= { x: [0, 0, 0], v: [0, 0, 0] }; b.o = o; b.m = mass(o); b.r = small(o) ? 0 : o.r; b.cp = compact(o); o.g.position.toArray(b.x); o.vel.toArray(b.v); return b; })); }
   reset() {
-    this.crash.reset(); this.free = false; for (const o of this.lost) { o.hidden = false; o.g.visible = true; o.s = 0; } this.lost = []; this.said = {};
+    this.crash.reset(); this.free = false; this.events = []; for (const o of this.objs) { if (o.r0) { o.r = o.r0; delete o.r0; } delete o.m; if (o.k === 'hole') { const u = o.g.userData; u.feed.value = byId[o.id].feed || 0; u.out.value = 9.4; u.busy = false; u.boost = 0; } } for (const o of this.lost) { o.hidden = false; o.g.visible = true; o.s = 0; } this.lost = []; this.said = {};
     for (const o of this.objs) { if (o.home) { o.g.position.copy(o.home); delete o.home; } delete o.vel; o.stress = 0; o.fx = null; this.apply(o, 0, 0, 0); for (const m of o.g.userData.list || []) this.drop(m, o); }
     for (const t of this.trails.values()) t.end(); this.trails.clear();
   }
@@ -73,10 +87,11 @@ export class Gravity {
   tick(dt, now, held, busy) {
     this.t = (this.t || 0) + dt; this.now = now; const L = this.objs.filter(o => !o.hidden && o.s > o.r * .5 && (solid(o) || o.k === 'hole'));
     if (this.on && !this.rest && !busy) { // rest: obiekty tylko ułożone obok siebie, siły czekają na pierwszy ruch
-      if (this.free) this.move(L, dt, held);
+      if (this.free) this.move(this.objs.filter(o => !o.hidden && o.s > o.r * .5 && mover(o)), dt, held);
       for (const o of L) { this.moons(o, L, dt); if (o.k !== 'hole' && o.k !== 'star') this.climate(o, L, dt); }
       this.tides(L, dt, held);
     }
+    for (const o of L) if (o.k === 'hole') this.disk(o, L, dt);
     for (const h of this.crash.holes) if (h.o) { h.pos.copy(h.o.g.position); h.vel.copy(h.o.vel || a.set(0, 0, 0)); if (h.o.hidden) h.alive = false; }
     for (const m of this.sparks) if (m.visible) { m.userData.t += dt; m.material.uniforms.uI.value = 1.6 * Math.exp(-m.userData.t * 3); if (m.userData.t > 2) m.visible = false; }
     if (this.grid.visible) {
@@ -86,15 +101,40 @@ export class Gravity {
   }
 
   move(L, dt, held) {
-    const n = Math.max(1, Math.ceil(dt / .008)), h = dt / n;
-    for (let k = 0; k < n; k++) {
-      for (const o of L) { if (o === held || !o.vel) continue; a.set(0, 0, 0);
-        for (const x of L) if (x !== o) { b.copy(x.g.position).sub(o.g.position); const r = Math.max(b.length(), (o.r + x.r) * .7); a.addScaledVector(b, K * GM(x) / (r * r * r)); }
-        b.copy(this.mid).sub(o.g.position); const R = b.length(); if (R > 1.9) { a.addScaledVector(b, (R - 1.9) * 2 / R); o.vel.multiplyScalar(1 - .5 * h); } // nic nie ucieka z pokoju
-        o.vel.addScaledVector(a, h); }
-      for (const o of L) if (o !== held && o.vel) { o.g.position.addScaledVector(o.vel, h); const p = o.g.position; if (p.y < o.r) { p.y = o.r; o.vel.y = Math.abs(o.vel.y) * .5; } }
-    }
-    for (const o of L) { if (o.vel) this.trail(o, byId[o.id].color, o.g.position, dt); else { o.vel = new V3(); o.home ??= o.g.position.clone(); } if (o === held) o.vel.set(0, 0, 0); }
+    if (L.length < 1) return; const S = this.nb;
+    for (const o of L) if (!o.vel) { // ktoś dołączył w trakcie
+      o.home ??= o.g.position.clone(); if (mass(o) > this.tot * .01) { this.release(); break; }
+      let w = null, best = 0; for (const x of L) if (x !== o && x.vel) { const f = mass(x) / x.g.position.distanceToSquared(o.g.position); if (f > best) { best = f; w = x; } } o.vel = new V3(); if (w) { a.copy(o.g.position).sub(w.g.position); o.vel.crossVectors(this.up, a).normalize().multiplyScalar(Math.sqrt(S.G * mass(w) / a.length())).add(w.vel); } }
+    this.pack(L); for (const b of S.B) { b.fix = b.o === held; if (b.fix) b.v = [0, 0, 0]; }
+    let t = dt, n = 0; while (t > 1e-6 && n++ < 60) { const h = Math.min(t, S.limit()); S.step(h); t -= h; }
+    const M = S.B.reduce((s, b) => s + b.m, 0) || 1; c.set(0, 0, 0); d.set(0, 0, 0); for (const b of S.B) { b.o.g.position.fromArray(b.x); b.o.vel.fromArray(b.v); c.addScaledVector(b.o.g.position, b.m / M); d.addScaledVector(b.o.vel, b.m / M); }
+    if (!held) for (const o of L) o.vel.sub(d); this.mid = (this.mid || new V3()).copy(c); // środek masy stoi w pokoju
+    const gone = new Set();
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { let p = L[i], q2 = L[j]; if (gone.has(p) || gone.has(q2)) continue; if (mass(q2) > mass(p)) [p, q2] = [q2, p]; const D = p.g.position.distanceTo(q2.g.position);
+      if (small(q2) && !small(p) && D < p.r) { gone.add(q2); this.lose(q2); if (p.k !== 'hole') this.hit(q2.g.position, .03); this.tell('z' + q2.id, p.k === 'hole' ? T(`${byId[q2.id].name}: koniec lotu w czarnej dziurze.`, `${byId[q2.id].name}: Ende im Schwarzen Loch.`, `${byId[q2.id].name}: the flight ends in the black hole.`) : T(`${byId[q2.id].name} uderza w: ${byId[p.id].name}.`, `${byId[q2.id].name} trifft: ${byId[p.id].name}.`, `${byId[q2.id].name} hits ${byId[p.id].name}.`)); }
+      else if (p.k === q2.k && (p.k === 'star' || p.k === 'hole') && D < (p.r + q2.r) * (p.k === 'hole' ? .62 : .8) && q2 !== held && p !== held) { gone.add(q2); this.fuse(p, q2); } }
+    for (const o of L) { if (gone.has(o)) continue; const R = o.g.position.distanceTo(c); if (o !== held && R > Math.max(4, this.size * 5)) { this.lose(o); this.tell('x' + o.id, T(`${byId[o.id].name}: wyrzucone z układu. Przyciąganie pozostałych ciał rozpędziło ten obiekt ponad prędkość ucieczki.`, `${byId[o.id].name}: aus dem System geschleudert. Die Anziehung der anderen hat dieses Objekt über die Fluchtgeschwindigkeit beschleunigt.`, `${byId[o.id].name}: thrown out of the system. The pull of the others sped this object up beyond escape velocity.`)); } else this.trail(o, byId[o.id].color, o.g.position, dt); }
+    this.wave(L);
+  }
+  lose(o) { o.hidden = true; o.g.visible = false; this.lost.push(o); this.cut(o); for (const m of o.g.userData.list || []) this.cut(m); this.changed?.(); }
+  // Zderzenie dwóch gwiazd albo dwóch czarnych dziur: pęd się zachowuje
+  fuse(p, o) {
+    const m1 = mass(p), m2 = mass(o), w = m2 / (m1 + m2), hole = p.k === 'hole'; p.r0 ??= p.r; p.g.position.lerp(o.g.position, w); p.vel.lerp(o.vel, w); p.m = (m1 + m2) * (hole ? .95 : .98);
+    p.r = Math.min(p.r0 * 2.2, hole ? p.r * p.m / m1 : Math.cbrt(p.r ** 3 + o.r ** 3)); const pos = o.g.position.clone(); this.lose(o); this.light();
+    if (hole) { p.g.userData.boost = 1; this.events.push({ pos: p.g.position.clone(), R: p.r, dead: o, into: p }); return; }
+    this.hit(pos, .3); this.boom?.(); const ns = byId[p.id].dead && m1 > 1.3 && byId[o.id].dead;
+    this.say(ns ? T('Kilonowa! Gwiazdy neutronowe się zderzyły. W takich wybuchach powstaje złoto i platyna.', 'Kilonova! Die Neutronensterne sind kollidiert. In solchen Explosionen entstehen Gold und Platin.', 'Kilonova! The neutron stars have collided. Explosions like this create gold and platinum.') : T(`${byId[o.id].name} i ${byId[p.id].name}: gwiazdy zlały się w jedną, cięższą.`, `${byId[o.id].name} und ${byId[p.id].name}: Die Sterne sind zu einem schwereren verschmolzen.`, `${byId[o.id].name} and ${byId[p.id].name}: the stars have merged into one heavier star.`));
+  }
+  // Fale grawitacyjne na siatce: dwa ramiona na obieg, opóźnione o czas lotu z prędkością światła
+  wave(L) {
+    const u = this.grid.material.uniforms, S = this.nb, H = L.filter(o => !o.hidden && compact(o)); let s = 0, p, r; for (let i = 0; i < H.length; i++) for (let j = i + 1; j < H.length; j++) { const D = H[i].g.position.distanceTo(H[j].g.position), k = S.G * S.G * mass(H[i]) * mass(H[j]) / (S.c2 * S.c2 * D * D) * (S.G * (mass(H[i]) + mass(H[j])) / (S.c2 * D)) ** -1; if (k > s) { s = k; p = H[i]; r = H[j]; } }
+    if (!s) { u.uW.value.z *= .97; return; } a.copy(r.g.position).sub(p.g.position); b.copy(r.vel).sub(p.vel); const w = (a.x * b.z - a.z * b.x) / (a.x * a.x + a.z * a.z + 1e-6), m = mass(r) / (mass(p) + mass(r)); u.uK.value = clamp(2 * w / Math.sqrt(S.c2), -30, 30);
+    u.uW.value.set(p.g.position.x + a.x * m, p.g.position.z + a.z * m, Math.min(.12, s * 1.6), 2 * Math.atan2(a.z, a.x));
+  }
+  // Dysk karmi się szczątkami i nie sięga dalej niż do połowy drogi do sąsiada
+  disk(o, L, dt) {
+    const u = o.g.userData, h = this.crash.running && this.crash.holes.find(x => x.o === o && x.alive); if (h || o.fed) { o.fed = !!h; u.busy = !!h; u.feed.value = h ? Math.min(1.6, h.feed * 3 + (byId[o.id].feed || 0)) : byId[o.id].feed || 0; }
+    if (!this.free) return; let lim = 9.4; for (const x of L) if (x !== o && (x.k === 'hole' || x.k === 'star')) lim = Math.min(lim, Math.max(3.2, o.g.position.distanceTo(x.g.position) / (o.r / 2.6) * .5)); u.out.value += (lim - u.out.value) * Math.min(1, dt * 4);
   }
 
   /* Księżyc czuje planetę i różnicę przyciągania wszystkich innych ciał */
@@ -127,7 +167,8 @@ export class Gravity {
 
   /* Żar i mróz. Odległość liczona od powierzchni Słońca w jego promieniach. */
   climate(o, L, dt) {
-    const own = byId[o.id].hot || 0, f = o.fx ??= { heat: 0, burn: 0, ice: 0 }; let near = 99, sun = null; for (const x of L) if (x.k === 'star') { const k = (x.g.position.distanceTo(o.g.position) - x.r - o.r * .6) / x.r; if (k < near) { near = k; sun = x; } }
+    const own = byId[o.id].hot || 0, f = o.fx ??= { heat: 0, burn: 0, ice: 0 }; let near = 99, sum = 0, sun = null; for (const x of L) if (x.k === 'star') { const k = (x.g.position.distanceTo(o.g.position) - x.r - o.r * .6) / x.r; sum += 1 / Math.max(k, .05) ** 2; if (k < near) { near = k; sun = x; } }
+    if (sun) near = 1 / Math.sqrt(sum); // kilka słońc grzeje razem
     let t = Math.max(own, sun ? ss(2, .35, near) : 0); const S1 = sun && sun.id !== 'sun' ? T('gwiazdy', 'am Stern', 'the star') : T('Słońca', 'an der Sonne', 'the Sun'), S2 = S1 === 'am Stern' ? 'vom Stern' : 'von der Sonne'; for (const h of this.crash.holes) if (h.o === o) t = Math.max(t, Math.min(.75, h.feed * 4));
     f.heat += (t - f.heat) * (1 - Math.exp(-dt * (t > f.heat ? .55 : .3))); const rock = !byId[o.id].gas; if (f.heat > .55) f.burn = Math.min(1, f.burn + (f.heat - .5) * .28 * dt);
     f.ice += ((sun && o.id === 'earth' ? ss(5.5, 9, near) : 0) - f.ice) * (1 - Math.exp(-dt * .3));
@@ -143,13 +184,13 @@ export class Gravity {
   /* Pływy: mniejsze ciało wygina się ku większemu, a za granicą Roche'a pęka */
   tides(L, dt, held) {
     for (const o of L) {
-      if (o.k === 'hole' || o.k === 'star' || !o.g.userData.fx) continue; let best = null, sev = 0, tide = 0;
-      for (const x of L) if (x !== o && x.k !== 'hole') { const D = x.g.position.distanceTo(o.g.position), big = x.r > o.r || (x.r === o.r && this.objs.indexOf(x) < this.objs.indexOf(o)) || x.k === 'star';
+      const fx = o.g.userData.fx; if (o.k === 'hole' || (o.k !== 'star' && !fx)) continue; let best = null, sev = 0, tide = 0;
+      for (const x of L) if (x !== o && (o.k !== 'star' || x.k === 'hole')) { const D = x.g.position.distanceTo(o.g.position), big = x.r > o.r || (x.r === o.r && this.objs.indexOf(x) < this.objs.indexOf(o)) || x.k === 'star' || x.k === 'hole';
         const t = gm(x) / gm(o) * (o.r / D) ** 3; if (t > tide) { tide = t; b.copy(x.g.position).sub(o.g.position).normalize(); }
-        if (!big) continue; const small = o.r < x.r * .85, lim = x.k === 'star' ? x.r * 1.12 + o.r * .7 : small ? x.r * (byId[x.id].gas ? 1.95 : 1.8) + o.r * .35 : (x.r + o.r) * 1.02, s = lim / D; if (s > sev) { sev = s; best = x; } }
+        if (!big) continue; const small = o.r < x.r * .85, lim = x.k === 'hole' ? spread(o, x) * (byId[o.id].dead ? .6 : 1) : x.k === 'star' ? x.r * 1.12 + o.r * .7 : small ? x.r * (byId[x.id].gas ? 1.95 : 1.8) + o.r * .35 : (x.r + o.r) * 1.02, s = lim / D; if (s > sev) { sev = s; best = x; } }
       const hard = best && best.g.position.distanceTo(o.g.position) < best.r + o.r * .55; o.stress = clamp((o.stress || 0) + (sev > 1 ? (hard ? 2.5 : .42 * sev) : -.35) * dt, 0, 1);
-      o.g.userData.fx.pull.value.copy(b).multiplyScalar(tide > .003 ? Math.min(.34, tide * 1.1 + o.stress * .22) : 0); o.g.userData.fx.tide.value = Math.max(ss(.03, .16, tide) * .45, o.stress);
-      if (o.stress > .25 && sev > 1) this.tell('r' + o.id, T(`${nm(o.id)[0]} jest za blisko: siły pływowe rozrywają ${gen(o.id) === 'f' ? 'ją' : 'go'} na kawałki.`, `Zu nah: Gezeitenkräfte reißen ${nm(o.id)[1]} in Stücke.`, `Too close: tidal forces are tearing ${nm(o.id)[1]} to pieces.`));
+      if (fx) { fx.pull.value.copy(b).multiplyScalar(tide > .003 ? Math.min(.34, tide * 1.1 + o.stress * .22) : 0); fx.tide.value = Math.max(ss(.03, .16, tide) * .45, o.stress); }
+      if (o.stress > .25 && sev > 1) this.tell('r' + o.id, T(`${nm(o.id)[0]} jest za blisko: siły pływowe rozrywają ${{ f: 'ją', m: 'go', n: 'je' }[gen(o.id)]} na kawałki.`, `Zu nah: Gezeitenkräfte reißen ${nm(o.id)[1]} in Stücke.`, `Too close: tidal forces are tearing ${nm(o.id)[1]} to pieces.`));
       if (o.stress >= 1 && o !== held && best && this.crash.bodies.length < 14) this.shred(o, best);
     }
   }
@@ -157,7 +198,7 @@ export class Gravity {
     this.root.updateMatrixWorld(true); const u = o.g.userData, bd = byId[o.id], it = { id: o.id, node: u.ball, r: u.ball.getWorldScale(new V3()).x, tex: bd.tex, ring: bd.ring, tint: o.id === 'mercury' ? [1.55, 1.45, 1.35] : undefined, sunU: { value: o.sunU.value.clone() } }, items = [it];
     if (u.moons?.visible) for (const m of u.list) if (!m.dyn?.gone && !m.dyn?.out) items.push({ id: 'moon', node: m.g.userData.ball, r: m.g.userData.ball.getWorldScale(new V3()).x, tex: 'moon', tint: m.tint, moon: true, parent: it, sunU: it.sunU });
     const ax = new V3(0, 1, 0).applyQuaternion(host.g.userData.ball.parent.getWorldQuaternion(q)); if (ax.y < 0) ax.negate();
-    this.crash.join(items, { o: host, R: host.r, pos: host.g.position.clone(), n: ax, planet: true, hot: host.k === 'star' }, o.vel);
+    this.crash.join(items, { o: host, R: host.r, pos: host.g.position.clone(), n: ax, planet: host.k !== 'hole', hot: host.k !== 'planet' }, o.vel); if (host.k === 'hole') host.m = mass(host) + mass(o) / 2; // połowa gazu gwiazdy odlatuje
     o.hidden = true; o.g.visible = false; o.stress = 0; this.lost.push(o); this.cut(o); for (const m of u.list || []) this.cut(m); if (host.g.position.distanceTo(o.g.position) < host.r + o.r * 1.1) { this.hit(o.g.position, o.r * 1.6); this.mark(host, o.g.position); } this.boom?.(); this.changed?.();
   }
 }

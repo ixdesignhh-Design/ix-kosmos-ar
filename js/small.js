@@ -7,7 +7,8 @@ import { NOISE } from './glsl.js';
 const EPOCH = Date.UTC(2026, 11, 23), D = Math.PI / 180, V3 = THREE.Vector3;
 // orb: a [AU], e, i, węzeł, argument peryhelium, anomalia średnia w epoce [°], ruch średni [°/dobę]
 // way: położenie [AU] i prędkość [AU/dobę] w epoce; sondy lecą już prawie po prostej
-const it = (id, k, r, color, name, facts, note, x) => ({ id, k, r, color, name, loc: 1, facts, note, tilt: 0, spin: k === 'comet' ? .12 : .1, ...x });
+const it = (id, k, r, color, name, facts, note, x) => ({ id, k, r, color, name, loc: 1, facts, note, tilt: 0, short: SHORT[id], spin: k === 'comet' ? .12 : .1, ...x });
+const SHORT = { halley: 'Halley', halebopp: 'Hale-Bopp', c67p: '67P', encke: 'Encke', neowise: 'NEOWISE', roadster: 'Tesla', planetx: T('Planeta X', 'Planet X', 'Planet X') };
 export const SMALL = [
   it('halley', 'comet', .045, '#bfe8e0', T('Kometa Halleya', 'Halleyscher Komet', 'Halley’s Comet'),
     [[T('Jądro', 'Kern', 'Nucleus'), T('ok. 15 × 8 km', 'ca. 15 × 8 km', 'approx. 15 × 8 km')], [T('Obieg', 'Umlauf', 'Orbit'), T('ok. 76 lat', 'ca. 76 Jahre', 'approx. 76 years')], [T('Ostatnio', 'Zuletzt', 'Last seen'), '1986'], [T('Wróci', 'Rückkehr', 'Returns'), '2061']],
@@ -41,20 +42,31 @@ export const SMALL = [
     [[T('Start', 'Start', 'Launch'), T('6 lutego 2018', '6. Februar 2018', '6 February 2018')], [T('Rakieta', 'Rakete', 'Rocket'), 'Falcon Heavy'], [T('Obieg', 'Umlauf', 'Orbit'), T('557 dni', '557 Tage', '557 days')], [T('Za kierownicą', 'Am Steuer', 'At the wheel'), T('manekin Starman', 'Puppe Starman', 'the dummy Starman')]],
     T('Samochód Elona Muska poleciał w kosmos jako ładunek próbny. Krąży wokół Słońca i co obieg przecina orbitę Marsa.', 'Elon Musks Auto flog als Testnutzlast ins All. Es umkreist die Sonne und kreuzt bei jedem Umlauf die Marsbahn.', 'Elon Musk’s car flew into space as a test payload. It orbits the Sun and crosses the orbit of Mars on every lap.'),
     { orb: [1.32524477, .2559654, 1.0747752, 316.871615, 177.793136, 295.929543, .64604077], sys: 1 }),
+  it('oumuamua', 'craft', .16, '#c98a6a', 'ʻOumuamua (1I)',
+    [[T('Długość', 'Länge', 'Length'), T('100–400 m, niepewna', '100–400 m, unsicher', '100–400 m, uncertain')], [T('Odkrycie', 'Entdeckung', 'Discovered'), T('19 października 2017', '19. Oktober 2017', '19 October 2017')], [T('Obrót', 'Rotation', 'Rotation'), T('ok. 8 godzin, koziołkuje', 'ca. 8 Stunden, taumelt', 'approx. 8 hours, tumbling')], [T('Pochodzenie', 'Herkunft', 'Origin'), T('inna gwiazda', 'ein anderer Stern', 'another star')]],
+    T('Pierwszy znany gość spoza Układu Słonecznego. Przeleciał obok Słońca we wrześniu 2017 i już nie wróci. Kształtu nikt nie widział: może być jak cygaro albo jak naleśnik.', 'Der erste bekannte Besucher von außerhalb des Sonnensystems. Er flog im September 2017 an der Sonne vorbei und kommt nie zurück. Seine Form hat niemand gesehen: vielleicht wie eine Zigarre, vielleicht wie ein Pfannkuchen.', 'The first known visitor from outside the Solar System. It passed the Sun in September 2017 and will never return. Nobody has seen its shape: it may be like a cigar or like a pancake.'),
+    { hyp: [1.273928393, 1.209673494, 123.231597, 24.932993, 242.603955, 2458003.98139, .68546699], sys: 1 }),
+  it('planetx', 'planet', .16, '#7a6cf0', T('Planeta X (Nibiru)', 'Planet X (Nibiru)', 'Planet X (Nibiru)'),
+    [[T('Status', 'Status', 'Status'), T('hipoteza, nieodkryta', 'Hypothese, nicht entdeckt', 'hypothesis, undiscovered')], [T('Masa', 'Masse', 'Mass'), T('ok. 6 × Ziemia?', 'ca. 6 × Erde?', 'approx. 6 × Earth?')], [T('Od Słońca', 'Von der Sonne', 'From the Sun'), T('300–460 × dalej niż Ziemia?', '300–460 × weiter als die Erde?', '300–460 × farther than Earth?')], [T('Rok', 'Jahr', 'Year'), T('ok. 7 400 lat?', 'ca. 7.400 Jahre?', 'approx. 7,400 years?')]],
+    T('Astronomowie szukają jej, bo dalekie lodowe obiekty krążą podejrzanie podobnie. Nibiru, która miała uderzyć w Ziemię w 2012 roku, to mit. Wygląd jest wizją artystyczną.', 'Astronomen suchen ihn, weil ferne Eiskörper auffällig ähnlich kreisen. Nibiru, der 2012 die Erde treffen sollte, ist ein Mythos. Das Aussehen ist eine künstlerische Vision.', 'Astronomers are looking for it because distant icy objects move in suspiciously similar orbits. Nibiru, which was said to hit Earth in 2012, is a myth. Its appearance is an artist’s vision.'),
+    { orb: [380, .21, 16, 97, 153, 180, .00013306], sys: 1, gas: 1, ring: 2, surf: 12, tilt: 38, spin: .3, atmo: [.5, .45, 1, .85], tex: '~planetx', gen: { t: 'gas', c: [[20, 22, 62], [52, 44, 122], [116, 84, 150], [28, 62, 112]], turb: 1.1, n: 8, s: 17 } }),
 ];
 
-export function ellipse(o, E, out) { // położenie dla anomalii mimośrodowej E [rad], układ three.js
-  const [a, e, i, O, w] = o, x = a * (Math.cos(E) - e), y = a * Math.sqrt(1 - e * e) * Math.sin(E), cw = Math.cos(w * D), sw = Math.sin(w * D), cO = Math.cos(O * D), sO = Math.sin(O * D), ci = Math.cos(i * D), si = Math.sin(i * D);
+export const ellipse = (o, E, out) => turn(o, o[0] * (Math.cos(E) - o[1]), o[0] * Math.sqrt(1 - o[1] ** 2) * Math.sin(E), out); // położenie dla anomalii mimośrodowej E [rad]
+const hyperbola = (o, F, out) => turn(o, o[0] * (o[1] - Math.cosh(F)), o[0] * Math.sqrt(o[1] ** 2 - 1) * Math.sinh(F), out); // tor otwarty: ciało przylatuje i odlatuje na zawsze
+function turn(o, x, y, out) { // z płaszczyzny orbity do układu three.js
+  const [, , i, O, w] = o, cw = Math.cos(w * D), sw = Math.sin(w * D), cO = Math.cos(O * D), sO = Math.sin(O * D), ci = Math.cos(i * D), si = Math.sin(i * D);
   const X = (cw * cO - sw * sO * ci) * x + (-sw * cO - cw * sO * ci) * y, Y = (cw * sO + sw * cO * ci) * x + (-sw * sO + cw * cO * ci) * y, Z = sw * si * x + cw * si * y; return out.set(X, Z, -Y);
 }
 export function where(b, ms, out) {
   const d = (ms - EPOCH) / 864e5; if (b.way) { const p = b.way; return out.set(p[0] + p[3] * d, p[2] + p[5] * d, -(p[1] + p[4] * d)); }
+  if (b.hyp) { const [, e, , , , tp, n] = b.hyp, M = n * D * (ms / 864e5 + 2440587.5 - tp); let F = Math.asinh(M / e); for (let k = 0; k < 30; k++) F -= (e * Math.sinh(F) - F - M) / (e * Math.cosh(F) - 1); return hyperbola(b.hyp, F, out); }
   const e = b.orb[1]; let M = (b.orb[5] + b.orb[6] * d) % 360; if (M > 180) M -= 360; if (M < -180) M += 360; M *= D;
   let lo = -Math.PI, hi = Math.PI, E = M; for (let k = 0; k < 40; k++) { const f = E - e * Math.sin(E) - M; if (f > 0) hi = E; else lo = E; let n = E - f / (1 - e * Math.cos(E)); if (n <= lo || n >= hi) n = (lo + hi) / 2; if (Math.abs(n - E) < 1e-9) { E = n; break; } E = n; }
   return ellipse(b.orb, E, out);
 }
 // 257 punktów toru w AU: elipsa albo droga sondy od 1990 roku do dziś
-export function path(b) { return Array.from({ length: 257 }, (_, i) => b.orb ? ellipse(b.orb, i / 256 * Math.PI * 2, new V3()) : where(b, Date.UTC(1990, 0, 1) + i / 256 * (Date.now() - Date.UTC(1990, 0, 1)), new V3())); }
+export function path(b) { return Array.from({ length: 257 }, (_, i) => b.hyp ? hyperbola(b.hyp, (i / 128 - 1) * 4.6, new V3()) : b.orb ? ellipse(b.orb, i / 256 * Math.PI * 2, new V3()) : where(b, Date.UTC(1990, 0, 1) + i / 256 * (Date.now() - Date.UTC(1990, 0, 1)), new V3())); }
 
 /* ---------- materiał: światło Słońca, połysk, pognieciona folia ---------- */
 const VS = 'varying vec3 vN,vW,vL;void main(){vL=position;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*w;}';
@@ -80,10 +92,12 @@ function cometTail(sunU, str, uT, col, len, wid, curve) { // wąski gazowy leci 
   m.frustumCulled = false; return m;
 }
 function comet(b, sunU, uT) {
-  const g = new THREE.Group(), ball = new THREE.Group(), act = { value: 1 }, geo = new THREE.IcosahedronGeometry(1, 12), P = geo.attributes.position, v = new V3(), sd = b.id.length * 1.7;
-  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const n = Math.sin(v.x * 3.1 + sd) * Math.sin(v.y * 2.7 + sd * 2) * .12 + Math.sin(v.z * 5.3 + v.x * 4 + sd) * .06 + Math.sin(v.y * 11 + v.z * 9) * .02;
-    if (b.duck) { const t = v.x; v.multiplyScalar(t > .1 ? .62 + n : .82 + n); v.x += t > .1 ? .42 : -.3; if (Math.abs(t - .1) < .25) { v.y *= .8; v.z *= .8; } } else { v.multiplyScalar(.8 + n); v.x *= 1.3; v.z *= .8; } P.setXYZ(i, v.x, v.y, v.z); }
-  geo.computeVertexNormals(); ball.add(mesh(geo, lit('#77706a', sunU, { gloss: .05, rough: .7, amb: .12 }))); g.add(ball);
+  const g = new THREE.Group(), ball = new THREE.Group(), act = { value: 1 }, geo = new THREE.SphereGeometry(1, 120, 80), P = geo.attributes.position, v = new V3(), sd = b.id.length * 1.7 + b.r * 90;
+  // bryła lodu i pyłu: duże wklęśnięcia, drobna chropowatość i kratery
+  const h = n => { const x = Math.sin(n * 91.7 + sd * 13.1) * 43758.5; return x - Math.floor(x); }, wave = (p, f, k) => Math.sin(p.x * f + k) * Math.sin(p.y * f * 1.13 + k * 2.1) * Math.sin(p.z * f * .91 + k * 1.7), pits = Array.from({ length: 16 }, (_, i) => { const z = h(i) * 2 - 1, a = h(i + 40) * 6.283, q = Math.sqrt(1 - z * z); return [new V3(Math.cos(a) * q, z, Math.sin(a) * q), .1 + h(i + 80) * .22]; });
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).normalize(); let r = 1 + wave(v, 2.3, sd) * .3 + wave(v, 5.1, sd * 2) * .12 + wave(v, 11, sd * 3) * .05 + wave(v, 23, sd) * .022; for (const [c, w] of pits) { const d = v.distanceTo(c) / w; if (d < 1.4) r += w * (d < 1 ? -.3 + .38 * d * d : .08 * (1.4 - d) / .4); }
+    if (b.duck) { const c = v.x, neck = 1 - .42 * Math.exp(-((c - .18) ** 2) / .045); P.setXYZ(i, c * 1.25 * r, v.y * neck * r * (c > .18 ? .72 : .92), v.z * neck * r * (c > .18 ? .7 : .86)); } else P.setXYZ(i, v.x * r * 1.22, v.y * r * .84, v.z * r * .8); }
+  geo.computeVertexNormals(); ball.add(mesh(geo, lit('#77706a', sunU, { gloss: .05, rough: .55, amb: .14, side: THREE.FrontSide }))); g.add(ball);
   const coma = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...PRE, uniforms: { uA: act, uC: { value: new THREE.Color(b.color).convertLinearToSRGB() } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.);c.xy+=v*length(modelMatrix[0].xyz)*4.;gl_Position=projectionMatrix*c;}',
     fragmentShader: 'varying vec2 v;uniform float uA;uniform vec3 uC;void main(){float r=length(v),a=(exp(-r*4.2)*.75+exp(-r*12.)*.4)*smoothstep(1.,.5,r)*uA;a=clamp(a,0.,1.);gl_FragColor=vec4(uC*a,a*.45);}' })); coma.frustumCulled = false;
   g.add(cometTail(sunU, act, uT, [1, .9, .72], 13, 3.6, .3), cometTail(sunU, act, uT, [.4, .66, 1], 17, 1.1, 0), coma);
@@ -139,5 +153,11 @@ function craft(b, sunU) {
   const g = new THREE.Group(), ball = new THREE.Group(), m = b.id === 'roadster' ? roadster(sunU) : voyager(sunU); ball.add(m); ball.rotation.y = b.id === 'roadster' ? -.7 : .5; if (b.id === 'roadster') g.rotation.z = .12; else g.rotation.set(.55, 0, .25); g.add(ball);
   g.userData = { b, ball, tick(dt) { ball.rotation.y += b.spin * dt; } }; return g;
 }
-export const makeSmall = (b, sunU, uT) => b.k === 'comet' ? comet(b, sunU, uT) : b.k === 'belt' ? belt(b) : craft(b, sunU);
-export const ICON = { comet: '<circle cx="14" cy="32" r="5" fill="currentColor" stroke="none"/><path d="M19 28L40 8M20 32L42 20M15 26L30 7"/>', belt: '<circle cx="23" cy="23" r="4" fill="#ffc25a" stroke="none"/><ellipse cx="23" cy="23" rx="19" ry="8" stroke-width="5" stroke-dasharray="1.5 2.6"/>', voyager: '<path d="M8 14q15 13 30 0M23 20v7M17 27h12v6H17zM17 31L5 37M29 31l12 6M14 17l9-9 9 9"/>', roadster: '<path d="M4 29c0-6 3-7 9-7l7-6h6l4 6c7 0 12 2 12 7h-4M10 29H8M29 29H18" /><circle cx="14" cy="30" r="4"/><circle cx="34" cy="30" r="4"/>' };
+/* ---------- ʻOumuamua: czerwonawa, wydłużona skała, która koziołkuje ---------- */
+function visitor(b, sunU) {
+  const g = new THREE.Group(), ball = new THREE.Group(), geo = new THREE.SphereGeometry(1, 160, 90), P = geo.attributes.position, v = new V3(), w = (f, k) => Math.sin(v.x * f * 2.2 + k) * Math.sin(v.y * f + k * 2.3) + Math.sin(v.z * f * 1.3 + k * 1.7) * Math.sin(v.x * f * 1.4 - k);
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).normalize(); let r = 1 + w(2.1, 1) * .09 + w(5.3, 2) * .05 + w(11, 3) * .025 + w(23, 5) * .012; for (let c = 0; c < 9; c++) { const x = Math.sin(c * 2.4) * .8, a = c * 2.1, d = Math.hypot(v.x - x, (v.y - Math.cos(a) * Math.sqrt(1 - x * x)) * .5, (v.z - Math.sin(a) * Math.sqrt(1 - x * x)) * .5) / (.1 + c % 3 * .05); if (d < 1) r -= .13 * (1 - d * d); } P.setXYZ(i, v.x * (1 + (r - 1) * .3), v.y * r * .2, v.z * r * .16 + Math.sin(v.x * 2) * .02); }
+  geo.computeVertexNormals(); ball.add(mesh(geo, lit('#96614a', sunU, { gloss: .12, rough: .5, amb: .13, side: THREE.FrontSide }))); g.add(ball); g.userData = { b, ball, tick(dt, t) { ball.rotation.y += .32 * dt; ball.rotation.x += .11 * dt; ball.rotation.z = .5 + .25 * Math.sin(t * .23); } }; return g;
+}
+export const makeSmall = (b, sunU, uT) => b.k === 'comet' ? comet(b, sunU, uT) : b.k === 'belt' ? belt(b) : b.id === 'oumuamua' ? visitor(b, sunU) : craft(b, sunU);
+export const ICON = { oumuamua: '<path d="M5 33C10 22 30 8 41 11c3 5-16 24-31 26-4 0-6-1-5-4z" fill="currentColor" fill-opacity=".35"/>', comet: '<circle cx="14" cy="32" r="5" fill="currentColor" stroke="none"/><path d="M19 28L40 8M20 32L42 20M15 26L30 7"/>', belt: '<circle cx="23" cy="23" r="4" fill="#ffc25a" stroke="none"/><ellipse cx="23" cy="23" rx="19" ry="8" stroke-width="5" stroke-dasharray="1.5 2.6"/>', voyager: '<path d="M8 14q15 13 30 0M23 20v7M17 27h12v6H17zM17 31L5 37M29 31l12 6M14 17l9-9 9 9"/>', roadster: '<path d="M4 29c0-6 3-7 9-7l7-6h6l4 6c7 0 12 2 12 7h-4M10 29H8M29 29H18" /><circle cx="14" cy="30" r="4"/><circle cx="34" cy="30" r="4"/>' };

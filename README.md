@@ -11,6 +11,9 @@ Uruchomienie lokalne: `python3 -m http.server` w tym folderze. Aparat działa ty
 - `js/catalog.js` gwiazdy, egzoplanety, czarne dziury, mgławice i gwiazdozbiory (dane i opisy)
 - `js/small.js` komety, Pas Kuipera, sondy Voyager, Tesla Roadster (orbity NASA JPL Horizons, stan na 23.12.2026)
 - `js/fate.js` koniec gwiazdy zależny od masy: biały karzeł, gwiazda neutronowa albo czarna dziura
+- `js/orbit.js` ruch wielu ciał: Newton, poprawki Einsteina (1PN), fale grawitacyjne
+- `js/systems.js` masy i gotowe układy gwiazd oraz czarnych dziur
+- `js/spin.js` prawdziwe osie i obrót planet (IAU)
 - `js/landing.js` makieta lądowania Apollo 11
 - `js/deep.js` tekstury egzoplanet, mgławice 3D, gwiazdozbiory
 - `js/galaxy.js` Droga Mleczna i zderzenia galaktyk

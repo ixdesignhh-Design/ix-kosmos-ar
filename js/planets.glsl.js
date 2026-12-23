@@ -52,6 +52,13 @@ vec3 surface(sampler2D m,vec2 u,vec3 P,float t,out vec3 glow){
  #elif KIND==11
   // ocean lawy świeci własnym światłem
   raw=tx(m,u);float lv=smoothstep(.35,.9,raw.r);glow=raw*lv*(.65+.7*vn(P*7.+vec3(0.,t*.35,t*.2)));
+ #elif KIND==12
+  // Planeta X: lodowy olbrzym w wiecznym zmierzchu. Zawiłe wiry, metanowe chmury i zorze przy biegunach
+  vec3 q=P*vec3(2.2,6.5,2.2)+vec3(t*.05,0.,-t*.03);float w1=fbm(q),w2=fbm(q*1.7+w1*3.2+vec3(0.,t*.04,0.));raw=bands(m,u+vec2(w2*.03,(w1-.5)*.05),P,t,.09,26.,.03);
+  raw=mix(raw,vec3(.12,.13,.36),smoothstep(.45,.75,w2)*.6);raw=mix(raw,vec3(.86,.62,.55),smoothstep(.56,.74,w1)*.4);raw+=vec3(.6,.66,1.)*smoothstep(.62,.8,fbm(vec3(P.x*3.+t*.1,P.y*22.,P.z*3.)+w1))*.35;
+  float a2=length((vec2(fract(u.x+t*.006)-.5,u.y-.6))*vec2(2.,3.));raw=mix(raw,vec3(.93,.78,.95),smoothstep(.2,.1,a2)*(.35+.4*sin(a2*70.-t*.8+w2*5.)*.5));
+  float ap=abs(P.y),ar=.86+.03*sin(lon*3.+t*.25)+.02*sin(lon*7.-t*.4),au=exp(-pow((ap-ar)*24.,2.))*(.35+.65*vn(vec3(lon*7.,t*.7,ap*8.)));
+  glow=mix(vec3(.12,.95,.62),vec3(.75,.25,1.),smoothstep(-.03,.05,ap-ar))*au*.95+vec3(.1,.07,.22)*smoothstep(.6,.3,w2)*.25;
  #else
   raw=tx(m,u);
  #endif

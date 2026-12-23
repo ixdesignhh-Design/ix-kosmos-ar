@@ -6,17 +6,21 @@ import { makeBody, floorGlow, shared, screen } from './bodies.js';
 import { dimmer, bakeCracks, shell, studioRoom, studioSky, sparks, flash, ripple, H } from './effects.js';
 import { Tidal } from './tidal.js';
 import { Galaxy, GAL_ADD } from './galaxy.js';
-import { solid, Gravity } from './gravity.js';
+import { Gravity, mover } from './gravity.js';
 import { SMALL, where, path, beltPoints, beltCloud, ICON } from './small.js';
 import { fate, story } from './fate.js';
 import { landing } from './landing.js';
+import { trueSpin } from './spin.js';
+import { SETS } from './systems.js';
 import { arPossible, isMobile, loadEngine, askMotion, startAR } from './ar.js';
 
 const $ = s => document.querySelector(s), V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const S = Object.assign({ dim: .35, labels: true, orbits: true, small: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, scale: 1, au: 1, real: false }, load('ix-kosmos-set'));
+const S = Object.assign({ dim: .35, labels: true, orbits: true, small: true, forces: true, grid: false, sound: true, bg: 'room', speed: 4, planets: 1, au: 1, real: false }, load('ix-kosmos-set'));
 function load(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }
-function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ rest: !!grav.rest, o: objs.filter(o => !o.temp).map(o => ({ id: o.id, y: o.k === 'con' ? o.g.rotation.y : undefined, p: (o.back?.p || o.home || o.g.position).toArray(), r: o.back?.r || o.r })) })); } catch {} }
+function save() { try { localStorage.setItem('ix-kosmos-set', JSON.stringify(S)); localStorage.setItem('ix-kosmos-room', JSON.stringify({ rest: !!grav.rest, o: kept || snap() })); } catch {} }
+let kept = null; // obiekty z pokoju odłożone na czas gotowego układu
+const snap = () => objs.filter(o => !o.temp).map(o => ({ id: o.id, y: o.k === 'con' ? o.g.rotation.y : undefined, p: (o.home || o.g.position).toArray(), r: o.r0 || o.r }));
 
 /* ---------- scena ---------- */
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .02, 3000);
@@ -26,6 +30,7 @@ scene.add(dim, cracks, bgRoom, bgSky, burst, boom);
 const wave = ripple(), bang = flash(); scene.add(wave, bang);
 const tidalG = new THREE.Group(); scene.add(tidalG);
 const tidal = new Tidal(tidalG); let gone = [], slowmo = 1;
+const Z = { v: 1, b: 1 }; // skala modelu Układu: v = teraz, b = dopasowana do ekranu (nie zapisuje się)
 let renderer, controls, ar = null, live = false, mode = 'intro', sel = null, carry = false, simT = Date.now(), clock = 0, last = 0, wantShot = false;
 
 /* ---------- własna aranżacja ---------- */
@@ -118,13 +123,15 @@ for (const b of SMALL) if (b.sys) { // komety i sondy
 const kuiper = beltCloud(beltPoints(isMobile() ? 1800 : 2600)); sysIn.add(kuiper);
 const wdS = { id: 'wd', k: 'star', g: makeBody('wd', sysSun), sys: true, rem: true, hidden: true }; wdS.g.visible = false; sysIn.add(wdS.g); // pozostałość po Słońcu
 function smallVis() { const on = S.small; kuiper.visible = on; for (const o of Object.values(sys)) if (o.small) { o.hidden = !on; o.g.visible = on; } }
-const SIZE = { sun: .115, mercury: .017, venus: .027, earth: .029, mars: .022, jupiter: .066, saturn: .054, uranus: .04, neptune: .039 };
+const SIZE = { planetx: .05, sun: .115, mercury: .017, venus: .027, earth: .029, mars: .022, jupiter: .066, saturn: .054, uranus: .04, neptune: .039 };
 const squash = v => { const r = v.length(); return v.multiplyScalar(.36 * Math.pow(r, .36) / r); }; // ściśnięte odległości modelu
 const MAG = { .1: [1000, 20], 1: [1000, 20], 10: [100, 10] };
+// Prawdziwe orbity planet są prawie w jednej płaszczyźnie (do 7°). W modelu nachylenia są 3 razy większe, żeby było je widać.
+const lean = v => { if (mode !== 'system') return v; const r = v.length(), h = Math.hypot(v.x, v.z), a = Math.asin(v.y / r) * 3, k = r * Math.cos(a) / h; return v.set(v.x * k, r * Math.sin(a), v.z * k); };
 function mapAU(v) { return mode === 'real' ? v.multiplyScalar(S.au) : squash(v); }
 function sysRadius(id) {
-  const k = byId[id].k; if (k === 'comet' || k === 'craft') return mode !== 'real' ? (k === 'comet' ? .011 : .05) : S.real ? 1e-5 : S.au * (k === 'comet' ? .02 : .09);
-  if (mode !== 'real') return SIZE[id];
+  const k = byId[id].k; if (k === 'comet' || k === 'craft') return mode !== 'real' ? (k === 'comet' ? .011 : .05) * S.planets : S.real ? 1e-5 : S.au * (k === 'comet' ? .02 : .09);
+  if (mode !== 'real') return SIZE[id] * (id === 'sun' ? Math.min(S.planets, 1.6) : S.planets);
   const m = S.real ? 1 : MAG[S.au][id === 'sun' ? 1 : 0]; return byId[id].R / AU_KM * S.au * m;
 }
 function layoutSystem() {
@@ -132,10 +139,10 @@ function layoutSystem() {
   for (const o of Object.values(sys)) if (o.small) { const a = o.line.geometry.attributes.position; o.au.forEach((p, i) => { mapAU(tmp.copy(p)); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true; }
   for (const b of PLANETS) {
     const a = sys[b.id].line.geometry.attributes.position;
-    sys[b.id].au.forEach((p, i) => { mapAU(tmp.copy(p)); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true;
+    sys[b.id].au.forEach((p, i) => { mapAU(lean(tmp.copy(p))); a.setXYZ(i, tmp.x, tmp.y, tmp.z); }); a.needsUpdate = true;
   }
   for (const b of PLANETS) { const m = sys[b.id].g.userData.moons; m.visible = mode === 'system'; m.scale.setScalar(.8); }
-  sysIn.rotation.x = mode === 'real' ? 0 : .12;
+  sysG.rotation.order = galG.rotation.order = 'YXZ'; sysIn.rotation.set(0, 0, 0); sysG.rotation.set(mode === 'real' || !ar ? 0 : .42, sysG.rotation.y, 0);
 }
 
 /* ---------- galaktyka ---------- */
@@ -152,32 +159,36 @@ function setMode(m) {
   roomG.visible = m === 'room' || m === 'intro'; sysG.visible = m === 'system' || m === 'real'; galG.visible = m === 'galaxy'; if (galG.visible) { gal.build(); galG.scale.setScalar(1); centre(); } shared.uAmb.value = m === 'room' ? .13 : .16;
   simT = Date.now(); S.speed = m === 'real' ? 1 : 4; $('#info').open = m !== 'room';
   if (sysG.visible) {
-    layoutSystem(); sysG.scale.setScalar(m === 'system' ? S.scale : 1); centre();
+    Z.v = Z.b = 1; layoutSystem(); sysG.scale.setScalar(1); centre();
+    if (m === 'system' && !load('ix-kosmos-set').seenSys) { S.seenSys = 1; toast(T('Kliknij obiekt, żeby zobaczyć jego nazwę. Nachylenia orbit są tu 3 razy większe niż naprawdę.', 'Tippen Sie auf ein Objekt, um seinen Namen zu sehen. Die Bahnneigungen sind hier 3-mal größer als in Wirklichkeit.', 'Tap an object to see its name. Orbit tilts are 3 times larger here than in reality.')); }
     if (m === 'real' && !load('ix-kosmos-set').seenReal) { S.seenReal = 1; toast(T('Każda planeta stoi w prawdziwej proporcji odległości i tam, gdzie jest dzisiaj. Przejdź się do niej.', 'Jeder Planet steht im echten Abstandsverhältnis und dort, wo er heute ist. Gehen Sie zu ihm hin.', 'Every planet stands at its true relative distance and where it is today. Walk over to it.')); }
   }
   studioView(); ui(); save();
 }
 function centre() {
   if (mode === 'galaxy') { if (ar) { const p = ahead(1.35, true); p.y = clamp(cp.y - .4, .5, 1.6); galG.position.copy(p); galG.scale.setScalar(clamp(fitDisc(.8, 1.35), .3, 1)); } else galG.position.set(0, 1.1, -.2); galG.rotation.x = .1; return; }
-  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); if (mode === 'system') { S.scale = clamp(Math.min(S.scale, fitDisc(1.48, 1.7)), .3, 4); sysG.scale.setScalar(S.scale); } }
-  else sysG.position.set(0, 1.15, -.3);
+  if (ar) { const p = ahead(mode === 'real' ? 1 : 1.7, true); p.y = clamp(cp.y - .25, .5, 2); sysG.position.copy(p); sysG.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); if (mode === 'system') { Z.v = Z.b = clamp(fitDisc(1.48, 1.7), .2, 1); sysG.scale.setScalar(Z.v); } }
+  else { sysG.position.set(0, 1.15, -.3); sysG.rotation.set(0, 0, 0); }
 }
 function studioView() {
   if (!controls) return;
   const real = mode === 'real', z = real ? S.au * 12 : 0;
   if (mode === 'intro') { camera.position.set(0, 1.75, 2.3); controls.target.set(0, 1.42, 0); }
   else if (real) { camera.position.set(z * .12, 1.15 + Math.max(z * .42, .3), Math.max(z * .62, .9)); controls.target.copy(sysG.position); }
+  else if (mode === 'system') { // cały Układ aż po Neptuna, oglądany trochę z góry
+    const ty = Math.tan(camera.fov * Math.PI / 360), d = 1.34 / Math.sin(Math.atan(Math.min(ty * camera.aspect, ty * 1.15))), e = .5; controls.target.copy(sysG.position); controls.target.y -= d * .07; camera.position.copy(controls.target); camera.position.y += Math.sin(e) * d; camera.position.z += Math.cos(e) * d; }
   else if (mode === 'galaxy') { camera.position.set(0, 1.95, innerWidth < innerHeight ? 2.1 : 1.35); controls.target.copy(galG.position); }
   else { camera.position.set(0, 1.55, 2.35); controls.target.set(0, 1.2, -.3); }
-  controls.maxDistance = real ? S.au * 200 : mode === 'system' ? 5 : 2.6; controls.minDistance = .15; controls.update(); studioBg();
+  controls.maxDistance = real ? S.au * 200 : mode === 'system' ? 12 : 2.6; controls.enablePan = mode !== 'room' && mode !== 'intro'; controls.minDistance = .15; controls.update(); studioBg();
 }
-function studioBg() { const room = S.bg === 'room' && mode !== 'intro' && mode !== 'galaxy' && !(mode === 'real' && S.au >= 1); bgRoom.visible = !ar && room; bgSky.visible = !ar && !room; dim.visible = !!ar || room; }
+function studioBg() { const room = S.bg === 'room' && mode !== 'intro' && mode !== 'galaxy' && mode !== 'system' && !(mode === 'real' && S.au >= 1); bgRoom.visible = !ar && room; bgSky.visible = !ar && !room; dim.visible = !!ar || room; }
 
 /* ---------- wybór i panel ---------- */
 function select(o) {
   sel = o; carry = false; $('#info').open = !!o; if (o?.id) $('#more').open = false; ui();
 }
 function ui() {
+  endUi(); $('#mine').hidden = !(kept && mode === 'room') || !!sel; const sysM = mode === 'system' || mode === 'real'; $('#mini').hidden = !sysM || !!sel; const shutP = sysM && document.body.classList.contains('slim'); $('#mini').textContent = shutP ? T('Ustaw', 'Regler', 'Controls') : T('Ukryj panel', 'Regler ausblenden', 'Hide controls');
   const b = sel && byId[sel.id], own = sel && !sel.sys && !sel.main;
   $('#card').hidden = !b; document.body.classList.toggle('has-sel', !!b);
   if (b) {
@@ -187,19 +198,21 @@ function ui() {
     if (own && !sel.gal) { $('#size').value = Math.log(sel.r); camera.getWorldPosition(cp); $('#dist').value = Math.log(clamp(cp.distanceTo(sel.g.position), .25, 8)); own && sizes(); }
     $('#scl').hidden = true; if (own && !sel.gal) showScale(sel); else $('#sclc').hidden = true;
   }
-  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Pokaż koniec Słońca', 'Ende der Sonne zeigen', 'Show the end of the Sun') : T('Pokaż koniec gwiazdy', 'Ende des Sterns zeigen', 'Show the end of the star'); $('#undo').textContent = nova?.slow ? T('Przywróć gwiazdę', 'Stern zurückholen', 'Restore the star') : T('Napraw pokój', 'Zimmer reparieren', 'Repair the room'); $('#land').hidden = sel?.id !== 'moon'; $('#undo').hidden = !(nova || cr.want > 0);
+  $('#nova').hidden = !(sel?.k === 'star') || !!byId[sel.id].dead || !!nova; $('#nova').textContent = sel?.id === 'sun' ? T('Zapadnij Słońce', 'Sonne kollabieren lassen', 'Collapse the Sun') : T('Zapadnij gwiazdę', 'Stern kollabieren lassen', 'Collapse the star'); $('#undo').textContent = nova?.slow ? T('Przywróć gwiazdę', 'Stern zurückholen', 'Restore the star') : T('Napraw pokój', 'Zimmer reparieren', 'Repair the room'); $('#land').hidden = sel?.id !== 'moon'; $('#undo').hidden = !(nova || cr.want > 0);
   $('#rip').hidden = !!nova || cr.want > 0;
   if (mode === 'galaxy') { const r = gal.running; $('#act').hidden = !!sel || gal.live && !r; $('#act').textContent = r ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !r || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !gal.live || !!sel; $('#back').textContent = T('Od nowa', 'Von vorn', 'Start over'); return; }
-  const run = tidal.running; $('#act').hidden = !!sel || run || !(canAct() || canFree()); $('#act').textContent = grav.free ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? T('Przywróć planety', 'Planeten zurückholen', 'Restore planets') : T('Cofnij', 'Zurücksetzen', 'Undo');
+  const run = tidal.running; $('#act').hidden = !!sel || run || !canFree(); $('#act').textContent = grav.free ? T('Zatrzymaj', 'Stopp', 'Stop') : T('Działaj', 'Los', 'Go'); $('#slow').hidden = !(run || grav.free) || !!sel; $('#slow').textContent = slowmo < 1 ? T('Normalne tempo', 'Normales Tempo', 'Normal speed') : T('Zwolnij', 'Zeitlupe', 'Slow down'); $('#back').hidden = !(tHoles.length || (mode === 'room' && grav.dirty)) || !!sel; $('#back').textContent = gone.length || grav.lost.length ? T('Przywróć obiekty', 'Objekte zurückholen', 'Restore objects') : T('Cofnij', 'Zurücksetzen', 'Undo');
   $('#speedv').textContent = SPEEDS[S.speed][1]; $('#speed').value = S.speed;
-  $('#scale').value = Math.log(S.scale); $('#scalev').textContent = T(`Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m od Słońca`, `Neptun ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m von der Sonne`, `Neptune ${nf(.36 * Math.pow(30, .36) * S.scale, 1)} m from the Sun`);
+  $('#scale').value = Math.log(Z.v / Z.b); $('#scalev').textContent = nf(Z.v / Z.b * 100, 0) + '%'; $('#planets').value = Math.log(S.planets); $('#planetsv').textContent = nf(S.planets * 100, 0) + '%';
   document.querySelectorAll('#aus button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.au === S.au));
   $('#truesize').checked = S.real;
   const mg = MAG[S.au]; $('#aunote').textContent = T(`1 m = ${nf(149.6 / S.au, 0)} mln km. `, `1 m = ${nf(149.6 / S.au, 0)} Mio. km. `, `1 m = ${nf(149.6 / S.au, 0)} million km. `) + (S.real ? T(`Ziemia ma ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, Słońce ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Die Erde misst ${nf(12742 / AU_KM * S.au * 1000, 2)} mm, die Sonne ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`, `Earth is ${nf(12742 / AU_KM * S.au * 1000, 2)} mm across, the Sun ${nf(1391400 / AU_KM * S.au * 100, 1)} cm.`) : T(`Planety powiększone ${mg[0]}×, Słońce ${mg[1]}×.`, `Planeten ${mg[0]}× vergrößert, Sonne ${mg[1]}×.`, `Planets enlarged ${mg[0]}×, the Sun ${mg[1]}×.`)) + T(' Komety i sondy: symbole, nie w skali.', ' Kometen und Sonden: Symbole, nicht maßstäblich.', ' Comets and probes: symbols, not to scale.');
 }
 const nf = (x, d) => x.toLocaleString(LOC, { maximumFractionDigits: d, minimumFractionDigits: d && x < 10 ? 1 : 0 });
-const metres = m => m >= 1 ? nf(m, 1) + ' m' : nf(m * 100, 0) + ' cm';
-function sizes() { if (!sel || sel.sys) return; camera.getWorldPosition(cp); $('#sizev').textContent = metres(sel.r * 2); $('#distv').textContent = metres(cp.distanceTo(sel.g.position)); }
+function sizes() { if (sel && !sel.sys) $('#sizev').textContent = nf(sel.r / byId[sel.id].r * 100, 0) + '%'; }
+// Podpisy pokazują prawdziwe dane, nie wymiary modelu: rozmiar albo odległość od Słońca
+const mkm = au => { const x = au * AU_KM / 1e6; return x >= 1000 ? nf(x / 1000, 1) + T(' mld km', ' Mrd. km', ' billion km') : nf(x, 0) + T(' mln km', ' Mio. km', ' million km'); };
+const truth = o => { const b = byId[o.id]; return o.m > .01 && !o.sys ? T('ok. ', 'ca. ', 'approx. ') + nf(o.m, o.m < 10 ? 1 : 0) + ' × ' + byId.sun.name : o.name ? o.sub : o.id === 'hole' ? '' : o.gal ? '' : o.sys ? (o.far && (mode === 'real' || o === focus) ? T('od Słońca ', 'zur Sonne ', 'from the Sun ') + mkm(o.far) : '') : ['craft', 'belt', 'con'].includes(b.k) ? '' : b.facts[0][1]; };
 // Porównanie wielkości: ze Słońcem, a gdy go nie ma w pokoju, z największym obiektem.
 const short = x => x >= 1e6 ? x.toLocaleString(LOC, { notation: 'compact', maximumFractionDigits: 0 }) : nf(x, x < 9.95 ? 1 : 0);
 const ratio = q => q >= 1 ? `${short(q)} : 1` : `1 : ${short(1 / q)}`;
@@ -231,14 +244,18 @@ let toastT; function toast(t, ms = 6000) { const e = $('#toast'); e.textContent 
 let nova = null; const cr = { grow: 0, open: 0, want: 0 };
 // Rodzaj końca zależy od masy gwiazdy (fate.js). hole = to, co zostaje: czarna dziura, gwiazda neutronowa albo biały karzeł.
 const REM = { fade: 'wd', giant: 'wd', neutron: 'ns', hole: 'hole' };
-function startNova() {
-  if (nova || sel?.k !== 'star' || byId[sel.id].dead) return;
-  const o = sel, b = byId[o.id], kind = fate(b), n = { t: 0, o, kind, slow: kind === 'fade' || kind === 'giant', fired: false, story: story(b), base: o.sys ? sysRadius('sun') : o.r };
+function startNova(star) {
+  const o = star?.g ? star : sel; if (nova || !alive(o)) return; const orbiting = grav.free && o.vel?.clone(); grav.free = false;
+  const b = byId[o.id], kind = fate(b), n = { t: 0, o, kind, slow: kind === 'fade' || kind === 'giant', fired: false, story: story(b), base: o.sys ? sysRadius('sun') : o.r };
   if (o.sys) { n.hole = wdS; n.r = n.base * (mode === 'real' ? .3 : .22); n.hole.g.position.set(0, 0, 0); n.big = mapAU(new V3(.85, 0, 0)).length(); }
-  else { n.r = kind === 'hole' ? clamp(o.r * .8, .03, 1) : clamp(o.r * (kind === 'neutron' ? .14 : kind === 'fade' ? .4 : .24), .008, .3); n.hole = addObj(REM[kind], o.g.position, n.r); n.hole.temp = true; n.big = o.r * (o.id === 'aldebaran' ? 1.5 : 2.1); }
-  n.hole.hidden = true; n.hole.g.visible = false; nova = n; carry = false; select(null);
+  else { const h = orbiting && objs.find(x => x.k === 'hole' && !x.hidden); n.r = h ? clamp(kind === 'hole' ? h.r * b.m * .4 / (h.m ?? byId[h.id].m) : o.r * .2, .008, .3) : kind === 'hole' ? clamp(o.r * .8, .03, 1) : clamp(o.r * (kind === 'neutron' ? .14 : kind === 'fade' ? .4 : .24), .008, .3); n.hole = addObj(REM[kind], o.g.position, n.r); n.hole.temp = true; n.big = o.r * (o.id === 'aldebaran' ? 1.5 : 2.1); }
+  n.hole.hidden = true; n.hole.g.visible = false; n.vel = orbiting; nova = n; carry = false; select(null);
   if (kind === 'giant' || kind === 'neutron') { n.neb = makeBody(kind === 'giant' ? (b.m < 3 ? 'helix' : 'ringneb') : 'crab', sysSun); n.neb.visible = n.neb.userData.pts.visible = false; (o.sys ? sysIn : roomG).add(n.neb); }
   burst.userData.u.uK.value = kind === 'hole' ? 1 : 0; n.slow ? rumble() : boomSound();
+}
+// Po wybuchu ruch trwa dalej. Gwiazda straciła masę, więc planety krążą szerzej albo odlatują.
+function novaDone(n) {
+  n.rdy = true; if (!n.o.sys) { n.hole.s = n.hole.r = n.r; const m = byId[n.o.id].m; n.hole.m = { fade: m, giant: .6, neutron: 1.4, hole: m * .4 }[n.kind]; if (n.vel) { n.hole.vel = n.vel; n.hole.home = n.hole.g.position.clone(); grav.free = true; grav.light(); } } ui();
 }
 function rip() { // samo pękanie, bez wybuchu
   const p = ahead(2.2); p.y = clamp(p.y, .4, 2.2); openRoom(p); cr.want = 1; ui();
@@ -248,25 +265,15 @@ function openRoom(p) {
   cracks.position.set(ar ? cp.x : 0, H / 2, ar ? cp.z : 0);
 }
 /* ---------- rozrywanie planet ---------- */
-const holesNow = () =>  mode === 'room' && (!nova || nova.rdy) ? objs.filter(o => o.k === 'hole' && !o.hidden) : [];
-function victims() { return !holesNow().length ? [] : mode === 'system' ? [] : objs.filter(o => solid(o) && !o.hidden); }
-const canAct = () => { const h = holesNow().length; return h > 1 || (h && victims().length); };
 let tHoles = [];
-const canFree = () => mode === 'room' && !nova && !tidal.running && !objs.some(o => o.k === 'hole') && objs.filter(o => !o.hidden && solid(o)).length > 1;
+const canFree = () => mode === 'room' && (!nova || nova.rdy) && !tidal.running && objs.filter(o => !o.hidden && mover(o)).length > 1;
+// Płaszczyzna orbit lekko pochylona ku patrzącemu, żeby tory nie zlewały się w linię
+const leanUp = () => { const f = facing().f.clone().setY(0).normalize(); return new V3(0, Math.cos(.6), 0).addScaledVector(f, -Math.sin(.6)); };
 function startTidal() {
   if (mode === 'galaxy') { if (gal.running) gal.running = false; else { select(null); gal.start(); if (gal.holes.length > 1) rumble(); else toast(T('Gwiazdy krążą teraz naprawdę: bliższe środka szybciej. Dodaj drugą czarną dziurę albo galaktykę, żeby zobaczyć zderzenie.', 'Die Sterne kreisen jetzt wirklich: je näher am Zentrum, desto schneller. Fügen Sie ein zweites Schwarzes Loch oder eine Galaxie hinzu, um eine Kollision zu sehen.', 'The stars are really orbiting now: faster the closer they are to the centre. Add a second black hole or a galaxy to see a collision.')); } return ui(); }
   if (grav.free) { grav.free = false; return ui(); }
   grav.rest = false;
-  if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(); toast(T('Planety krążą teraz według praw grawitacji. Złap którąś i przesuń, a zmienisz tory pozostałych.', 'Die Planeten kreisen jetzt nach den Gesetzen der Schwerkraft. Verschieben Sie einen, und die Bahnen der anderen ändern sich.', 'The planets now move by the laws of gravity. Grab one and move it to change the paths of the others.')); return ui(); }
-  if (tidal.running || !canAct()) return; grav.free = false; select(null); const v = victims(); scene.updateMatrixWorld(true); const items = [];
-  for (const o of v) {
-    const ud = o.g.userData, b = byId[o.id], it = { id: o.id, node: ud.ball, r: ud.ball.getWorldScale(new V3()).x, tex: b.tex, ring: b.ring, sunU: { value: o.sunU ? o.sunU.value.clone() : new V3(-3, 4.5, 4) } }; items.push(it);
-    if (o.id === 'mercury') it.tint = [1.55, 1.45, 1.35];
-    if (ud.moons?.visible) for (const m of ud.list) if (!m.dyn?.gone) items.push({ id: 'moon', node: m.g.userData.ball, r: m.g.userData.ball.getWorldScale(new V3()).x, tex: 'moon', tint: m.tint, moon: true, parent: it, sunU: it.sunU });
-  }
-  tHoles = [...new Set([...tHoles, ...holesNow()])]; for (const o of holesNow()) o.back ??= { p: o.g.position.clone(), r: o.r };
-  tidal.start(items, holesNow().map(o => { const R = o.g.getWorldScale(new V3()).x; return { o, R, pos: o.g.getWorldPosition(new V3()), n: new V3(0, 1, 0).transformDirection(o.g.userData.axis.matrixWorld) }; }));
-  for (const o of v) { o.hidden = true; o.g.visible = false; gone.push(o); } rumble(); ui();
+  if (canFree()) { select(null); S.forces = grav.on = $('#o-forces').checked = true; grav.release(leanUp()); toast(T('Każdy obiekt przyciąga teraz każdy inny, z prawdziwymi masami. Przesuń któryś, a zmienisz tory pozostałych.', 'Jedes Objekt zieht jetzt jedes andere an, mit echten Massen. Verschieben Sie eines, und die Bahnen der anderen ändern sich.', 'Every object now attracts every other, with real masses. Move one to change the paths of the others.')); return ui(); }
 }
 function endTidal() {
   if (gal.live) { gal.reset(); burst.visible = false; }
@@ -278,7 +285,7 @@ function endTidal() {
 let wasRun = false, wasDirty = false;
 function tickTidal(dt) {
   tidal.update(dt * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y);
-  for (const e of tidal.events.splice(0)) { // zderzenie czarnych dziur
+  for (const e of [...tidal.events.splice(0), ...grav.events.splice(0)]) { // zderzenie czarnych dziur
     e.dead.hidden = true; e.dead.g.visible = false; bang.position.copy(e.pos); bang.scale.setScalar(clamp(e.R / .3, .5, 1.6)); wave.userData.at.copy(e.pos); mergeT = 0; wave.visible = bang.visible = true; chirp();
     e.into.g.userData.boost = 1; toast((e.dead.id !== 'hole' && e.into.id !== 'hole' ? T(`${byId[e.into.id].name} i ${byId[e.dead.id].name} się połączyły.`, `${byId[e.into.id].name} und ${byId[e.dead.id].name} sind verschmolzen.`, `${byId[e.into.id].name} and ${byId[e.dead.id].name} have merged.`) : T('Czarne dziury się połączyły.', 'Die Schwarzen Löcher sind verschmolzen.', 'The black holes have merged.')) + T(' Około 5% masy uciekło jako fale grawitacyjne.', ' Etwa 5 % der Masse sind als Gravitationswellen entwichen.', ' About 5% of the mass escaped as gravitational waves.'));
   }
@@ -337,7 +344,7 @@ function tickNova(dt) {
       burst.userData.u.uP.value = a; if (a > 15) burst.visible = false;
       boom.material.uniforms.uI.value = 1.5 * Math.exp(-a * 1.9); if (a > 4) boom.visible = false;
       if (n.neb) { const e = 1 - Math.exp(-a * .16); n.neb.visible = a > .8; n.neb.position.copy(hole.g.position); n.neb.scale.setScalar(base * (.5 + 3 * e)); n.neb.userData.fade.value = smooth(.8, 5, a); n.neb.rotation.y = a * .012; n.neb.updateMatrixWorld(true); }
-      if (a > 3.2) cr.want = 1; if (!n.rdy && a > 5) { n.rdy = true; ui(); }
+      if (a > 3.2) cr.want = 1; if (!n.rdy && a > 5) novaDone(n);
     }
   }
   if (cr.want) { cracks.visible = true; cr.grow = Math.min(1, cr.grow + dt / 5.5); if (cr.grow > .55) cr.open = Math.min(1, cr.open + dt / 9); }
@@ -354,7 +361,7 @@ function quietEnd(n, t) {
     if (o.sys) for (const id of ['mercury', 'venus']) if (!sys[id].hidden && t < T1 && sys[id].g.position.length() < n.now) { sys[id].hidden = true; sys[id].g.visible = false; }
     if (t >= T2) { n.fired = true; o.hidden = true; o.g.visible = false; hole.hidden = false; hole.g.visible = true; hole.s = n.r; }
   }
-  hole.g.scale.setScalar(n.r); if (n.fired && !n.rdy && t > T2 + 1) { n.rdy = true; ui(); }
+  hole.g.scale.setScalar(n.r); if (n.fired && !n.rdy && t > T2 + 1) novaDone(n);
   if (n.neb) { const a = t - T1; n.neb.visible = a > 0; n.neb.position.copy(n.fired ? hole.g.position : o.g.position); n.neb.scale.setScalar(n.big * (.9 + 1.1 * (1 - Math.exp(-Math.max(a, 0) * .14)))); n.neb.userData.fade.value = smooth(0, 4.5, a); n.neb.updateMatrixWorld(true); }
 }
 function boomSound() {
@@ -406,6 +413,7 @@ function spin(x, y) { if (!insp) return; const u = tmp.set(0, 1, 0).applyQuatern
 /* ---------- pętla ---------- */
 const lbl = {}; const labelsEl = $('#labels');
 function active() { return mode === 'room' ? objs : mode === 'intro' ? [] : mode === 'galaxy' ? gal.holes.filter(h => h.alive) : wdS.g.visible ? [...Object.values(sys), wdS] : Object.values(sys); }
+let rotT = Date.now(); const SPIN_MAX = 3 * 3600;
 function tick(now) {
   const dt = Math.min(.1, last ? (now - last) / 1000 : .016); last = now; clock += dt; shared.uT.value = clock;
   if (controls && (!insp || insp.land)) controls.update(); camera.updateMatrixWorld();
@@ -422,48 +430,61 @@ function tick(now) {
     }
   }
   if (sysG.visible) {
-    simT += dt * 1000 * SPEEDS[S.speed][0]; if (Math.abs(simT) > 6e12) simT = Date.now();
+    const rate = SPEEDS[S.speed][0]; simT += dt * 1000 * rate; if (Math.abs(simT) > 6e12) simT = Date.now();
+    rotT = rate <= SPIN_MAX ? simT : rotT + dt * 1000 * SPIN_MAX; // przy szybkim czasie obrót ma stałe tempo, bo inaczej planety tylko by migotały
     sysG.updateMatrixWorld(true); sysIn.getWorldPosition(sysSun.value);
     for (const o of Object.values(sys)) {
       if (o.hidden && o.small) { o.line.visible = false; continue; }
-      if (o.small) { where(byId[o.id], simT, o.g.position); const u = o.g.userData, au = o.g.position.length(); if (u.act) u.act.value = 1 - smooth(1.2, 5, au); mapAU(o.g.position); o.line.visible = S.orbits; } // warkocz rośnie dopiero blisko Słońca
-      else if (o.line) { mapAU(helio(byId[o.id], simT, o.g.position)); o.line.visible = S.orbits && !gone.length; }
+      if (o.small) { where(byId[o.id], simT, o.g.position); const u = o.g.userData, au = o.far = o.g.position.length(); if (u.act) u.act.value = 1 - smooth(1.2, 5, au); mapAU(o.g.position); o.line.visible = S.orbits; } // warkocz rośnie dopiero blisko Słońca
+      else if (o.line) { helio(byId[o.id], simT, o.g.position); o.far = o.g.position.length(); mapAU(lean(o.g.position)); o.line.visible = S.orbits && !gone.length; }
       if (!(nova && o === nova.o)) o.g.scale.setScalar(sysRadius(o.id));
-      o.g.updateMatrixWorld(true); o.g.userData.tick(dt * (S.speed ? 1 : 0), clock);
+      o.g.updateMatrixWorld(true); o.g.userData.tick(dt * (S.speed ? 1 : 0), clock); if (!o.small && !nova) trueSpin(o.g, o.id, rotT);
     }
     kuiper.rotation.y = (simT / 3155760e4 / 290 * 6.2832) % 6.2832; if (wdS.g.visible) { wdS.g.updateMatrixWorld(true); wdS.g.userData.tick(dt, clock); }
-    sysGlow.visible = mode === 'system' && !nova?.fired; sysGlow.position.set(sysG.position.x, .002, sysG.position.z); sysGlow.scale.setScalar(2.6 * S.scale);
+    sysGlow.visible = mode === 'system' && !nova?.fired; sysGlow.position.set(sysG.position.x, .002, sysG.position.z); sysGlow.scale.setScalar(2.6 * Z.v);
     const d = new Date(simT); $('#date').textContent = d.toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' });
   } else sysGlow.visible = false;
   tidalVis(!insp);
-  if (insp) tickInspect(dt); else { tickNova(dt); tickTidal(dt); if (mode === 'galaxy') tickGal(dt); if (mode === 'room') { grav.tick(Math.min(dt, .05) * slowmo, clock, drag && moved > 6 ? drag.o : carry ? sel : null, tidal.running || !!nova); grav.crash.update(Math.min(dt, .05) * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y); const dy = grav.dirty; if (dy !== wasDirty) { wasDirty = dy; ui(); } } }
+  if (insp) tickInspect(dt); else { tickNova(dt); tickTidal(dt); if (mode === 'galaxy') tickGal(dt); if (mode === 'room') { grav.tick(Math.min(dt, .05) * slowmo, clock, drag && moved > 6 ? drag.o : carry ? sel : null, tidal.running || !!nova && !nova.rdy); grav.crash.update(Math.min(dt, .05) * slowmo * .8, screen.uRes.value.x / screen.uRes.value.y); const dy = grav.dirty; if (dy !== wasDirty) { wasDirty = dy; ui(); } } }
   dim.material.uniforms.uA.value = insp ? .62 : ar && mode === 'galaxy' ? Math.max(.66, S.dim) : ar ? S.dim + (nova ? .15 * smooth(0, 3, nova.t) : 0) : S.bg === 'room' ? S.dim : 0;
   if (sel && !sel.sys && !sel.gal && !busy) sizes();
   labels();
 }
 const box = new V3(); let tv0 = true;
 function tidalVis(on) { if (on === tv0) return; tv0 = on; tidalG.visible = on; cracks.visible = on && cr.grow > 0; if (!on) burst.visible = boom.visible = false; }
-const wide = o => (o.name || byId[o.id].name).length * 7.2 + 8;
+let focus = null, hover = null; // focus: ostatnio kliknięty obiekt, hover: obiekt pod myszą
+const RANK = { sun: 0, jupiter: 2, saturn: 2, earth: 1, neptune: 3, uranus: 3, mars: 3, venus: 3, mercury: 4 };
+// Podpis stoi obok obiektu i nie zasłania innych. Gdy brakuje miejsca, znika; kliknięcie obiektu zawsze go pokazuje.
 function labels() {
-  const W = innerWidth, Hh = innerHeight, list = [];
-  const src = !S.labels || mode === 'intro' ? [] : insp ? insp.g.userData.stars || [] : mode === 'galaxy' ? [...gal.holes.filter(h => h.alive), ...(gal.live ? [] : gal.marks)] : mode === 'room' ? objs.flatMap(o => o.g.userData.stars && !o.hidden ? [o, ...(sel === o || objs.length < 4 ? o.g.userData.stars : [])] : [o]) : active();
+  const W = innerWidth, Hh = innerHeight, list = [], disc = [];
+  const src = !S.labels || mode === 'intro' || insp?.land ? [] : insp ? insp.g.userData.stars || [] : mode === 'galaxy' ? [...gal.holes.filter(h => h.alive), ...(gal.live ? [] : gal.marks)] : mode === 'room' ? objs.flatMap(o => o.g.userData.stars && !o.hidden ? [o, ...(sel === o || objs.length < 4 ? o.g.userData.stars : [])] : [o]) : active();
+  camera.getWorldPosition(cp);
   for (const o of src) {
     if (o.hidden || !o.g.visible || (nova && !nova.rdy && o === nova.hole)) continue;
-    o.g.getWorldPosition(box); if (o.k === 'con') box.y += o.r * .9; camera.getWorldPosition(cp); const d = cp.distanceTo(box), r = o.name ? .012 : o.k === 'con' ? .05 : o.g.getWorldScale(tmp).x;
-    const h = r / Math.tan(Math.atan(1 / camera.projectionMatrix.elements[5])) / d * Hh / 2; box.project(camera);
-    if (box.z > 1 || box.z < -1 || Math.abs(box.x) > 1.1 || Math.abs(box.y) > 1.1) continue;
-    list.push({ o, d, x: (box.x + 1) * W / 2, y: (1 - box.y) * Hh / 2 - Math.min(h * (o.k === 'hole' ? 1.8 : 1.15), Hh * .4) - 8 });
+    o.g.getWorldPosition(box); const d = cp.distanceTo(box), r = o.name ? .012 : o.g.getWorldScale(tmp).x, h = r * camera.projectionMatrix.elements[5] / d * Hh / 2 * (o.k === 'hole' ? 1.8 : o.k === 'craft' || o.k === 'belt' ? .55 : 1.05); box.project(camera);
+    if (box.z > 1 || box.z < -1 || Math.abs(box.x) > 1.05 || Math.abs(box.y) > 1.05) continue;
+    const l = { o, h, x: (box.x + 1) * W / 2, y: (1 - box.y) * Hh / 2, big: o === sel || o === focus || o === hover }; list.push(l); if (!o.name && o.k !== 'neb' && o.k !== 'con' && o.k !== 'belt') disc.push(l);
   }
-  list.sort((a, b) => b.y - a.y);
-  const put = [], seen = new Set();
+  const rank = l => (l.big ? -100 : 0) + (l.o.name ? 20 : l.o.small ? 10 : l.o.sys ? RANK[l.o.id] ?? 0 : 5 - Math.min(l.h, 90) / 30) - (l.o.shown ? .6 : 0); list.sort((a, b) => rank(a) - rank(b));
+  const put = [], seen = new Set(), dockY = $('.dock').getBoundingClientRect().top || Hh, topY = $('.top').getBoundingClientRect().bottom || 0;
   for (const l of list) {
-    const y0 = l.y; for (let k = 0; k < 9; k++) { const c = put.find(q => Math.abs(q.x - l.x) < Math.max(74, (wide(q.o) + wide(l.o)) / 2) && Math.abs(q.y - l.y) < 30); if (!c) break; l.y = c.y - 31; }
-    put.push(l); l.o.ly = (l.o.ly ?? l.y - y0) + (l.y - y0 - (l.o.ly ?? l.y - y0)) * .15; l.sy = y0 + l.o.ly; const key = l.o.key ??= THREE.MathUtils.generateUUID(); seen.add(key);
-    let e = lbl[key]; if (!e) { e = lbl[key] = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); labelsEl.append(e); }
-    const nmT = l.o.name || byId[l.o.id].name, sbT = l.o.name ? l.o.sub : l.o.gal ? '' : metres(l.d); if (e.firstChild.textContent !== nmT) e.firstChild.textContent = nmT; if (e.lastChild.textContent !== sbT) e.lastChild.textContent = sbT; e.className = l.o.name ? 'st' : ''; e.style.transform = `translate(${l.x.toFixed(1)}px,${l.sy.toFixed(1)}px) translate(-50%,-100%)`;
+    const { o } = l, nmT = o.name || byId[o.id].short || byId[o.id].name, sbT = truth(o), w = Math.max(nmT.length * 7, sbT.length * 6) + 6, ht = sbT ? 31 : 17, H1 = Math.min(l.h, Hh * .38);
+    const spots = [[l.x, l.y - H1 - ht / 2 - 5], [l.x, l.y + H1 + ht / 2 + 5], [l.x + H1 + w / 2 + 5, l.y], [l.x - H1 - w / 2 - 5, l.y]], order = o.side ? [o.side, 0, 1, 2, 3] : [0, 1, 2, 3];
+    let at = order.find(k => { const [x, y] = spots[k]; return x - w / 2 > 2 && x + w / 2 < W - 2 && y - ht / 2 > topY && y + ht / 2 < dockY && put.every(p => Math.abs(p.x - x) > (p.w + w) / 2 || Math.abs(p.y - y) > (p.ht + ht) / 2) && disc.every(q => { if (q === l) return true; const dx = Math.max(Math.abs(q.x - x) - w / 2, 0), dy = Math.max(Math.abs(q.y - y) - ht / 2, 0); return Math.hypot(dx, dy) > q.h * .9; }); });
+    if (at === undefined) { if (!l.big) { o.shown = false; continue; } at = 0; } o.side = at; o.shown = true; const [x, y] = spots[at]; put.push({ x, y, w, ht });
+    const key = o.key ??= THREE.MathUtils.generateUUID(); seen.add(key); let e = lbl[key]; if (!e) { e = lbl[key] = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); labelsEl.append(e); }
+    if (e.firstChild.textContent !== nmT) e.firstChild.textContent = nmT; if (e.lastChild.textContent !== sbT) e.lastChild.textContent = sbT; e.className = o.name ? 'st' : o.small ? 'sm' : ''; e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
   }
   for (const k in lbl) if (!seen.has(k)) { lbl[k].remove(); delete lbl[k]; }
+  if (clock - endT > .4) { endT = clock; endUi(); }
 }
+// Przycisk „Zapadnij …”: gwiazda ostatnio kliknięta albo najbliższa środka ekranu
+let endT = 0; const alive = o => o && !o.hidden && o.k === 'star' && !byId[o.id].dead;
+function endStar() {
+  if (nova || insp || sel || tidal.running || tHoles.length) return null; if (mode === 'system' || mode === 'real') return sys.sun; if (mode !== 'room') return null;
+  const L = objs.filter(alive); if (L.includes(focus)) return focus; camera.getWorldDirection(fwd); camera.getWorldPosition(cp); return L.map(o => [o, tmp.copy(o.g.position).sub(cp).angleTo(fwd)]).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
+}
+function endUi() { const o = endStar(), e = $('#end'); if (e.hidden !== !o) e.hidden = !o; if (!o) return; const n = byId[o.id].name, t = o.id === 'sun' ? T('Zapadnij Słońce', 'Sonne kollabieren lassen', 'Collapse the Sun') : T(`Zapadnij: ${n}`, `Kollaps: ${n}`, `Collapse: ${n}`); if (e.textContent !== t) e.textContent = t; }
 let slow = 0, frames = 0;
 function draw() {
   renderer.render(scene, camera);
@@ -538,14 +559,23 @@ function trackHint(r) {
   const bad = r.lost || (r.wasOk && r.status !== 'NORMAL'); badT = bad ? badT + 1 : 0; const on = badT > 25 && !insp; if ($('#track').hidden === on) $('#track').hidden = !on;
   if (on) $('#track').textContent = r.reason === 'TOO_MUCH_MOTION' ? T('Za szybko. Ruszaj wolniej.', 'Zu schnell. Bewegen Sie sich langsamer.', 'Too fast. Move more slowly.') : r.reason === 'NOT_ENOUGH_TEXTURE' ? T('Za mało szczegółów. Skieruj na podłogę lub meble.', 'Zu wenig Details. Auf Boden oder Möbel richten.', 'Not enough detail. Point at the floor or furniture.') : T('Szukam pokoju. Wróć do miejsca, które już widać było.', 'Ich suche das Zimmer. Zurück zu einer Stelle, die schon zu sehen war.', 'Looking for the room. Go back to a spot that was already in view.');
 }
-function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); grav.rest = !!s.rest; for (const o of s.o || []) if (byId[o.id] && !(o.k === 'hole' && !o.r)) { const n = addObj(o.id, new V3(...o.p), o.r); if (o.y !== undefined) n.g.rotation.y = o.y; } }
+function enter() { objs.slice().forEach(o => o.intro && removeObj(o)); document.body.classList.add('in'); setMode('room'); const s = load('ix-kosmos-room'); grav.rest = !!s.rest; bring(s.o || []); }
+function bring(l) { for (const o of l) if (byId[o.id] && !(o.k === 'hole' && !o.r)) { const n = addObj(o.id, new V3(...o.p), o.r); if (o.y !== undefined) n.g.rotation.y = o.y; } }
+function scenario(b) { // gotowy układ gwiazd: obiekty użytkownika czekają schowane
+  restore(true); select(null); if (!kept) kept = snap(); objs.slice().forEach(removeObj);
+  const F = facing(), V = view(), d = 1.9, up = leanUp(), z = new V3().crossVectors(F.s, up), k = Math.min(fitDisc(b.L, d), (V.y1 - V.y0) * d / 2 / (b.L * .72)), mid = spot(F, (V.x0 + V.x1) / 2, (V.y0 + V.y1) / 2, d), at = (x, y) => new V3().addScaledVector(F.s, x).addScaledVector(z, y);
+  if (controls) controls.target.copy(mid); const L = b.o.map(([id, x, y, r, e]) => { const o = addObj(id, mid.clone().add(at(x, y).multiplyScalar(k)), r * k); o.ecc = e; return o; });
+  S.forces = grav.on = $('#o-forces').checked = true; grav.rest = false; if (b.grid) { S.grid = true; gridUi(); } focus = null; grav.release(up, b.unit && b.o.map(q => at(q[5], q[6])), b.unit * k); if (innerWidth < 700 || low.matches) fold(true); save(); ui(); toast(b.note, 9000); return L;
+}
+function mine() { restore(true); select(null); const l = kept || []; kept = null; objs.slice().forEach(removeObj); grav.rest = true; bring(l); if (controls) studioView(); save(); ui(); }
+
 function starter() {
   const p = (x, y, z) => { const v = ahead(2.15, true); const side = new V3(-fwd.z, 0, fwd.x); return v.addScaledVector(side, x).addScaledVector(fwd, z).setY(y); };
   addObj('sun', p(-.3, 1.5, .75)); addObj('earth', p(.2, 1.12, -.35)); addObj('saturn', p(.5, 1.72, .7)); save();
 }
 
 /* ---------- dotyk ---------- */
-const ray = new THREE.Raycaster(), plane = new THREE.Plane(), ptr = new Map(), nd = new THREE.Vector2(); let drag = null, busy = false, pinch = 0, moved = 0;
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(), ptr = new Map(), nd = new THREE.Vector2(); let drag = null, busy = false, pinch = 0, moved = 0, mid = null;
 function castFrom(e) { nd.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(nd, camera); }
 function pick(e) {
   castFrom(e); camera.getWorldPosition(cp); let best = null, bs = 1e9;
@@ -558,10 +588,10 @@ function pick(e) {
 }
 function down(e) {
   if (mode === 'intro') return; if (insp) { ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } return; }
-  ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; multi = ptr.size > 1;
+  ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; mid = null; multi = ptr.size > 1;
   if (ptr.size === 1) {
     const o = pick(e); down.o = o;
-    if (o && !tidal.running && (!o.sys || o.id === 'sun' || o.k === 'hole') && !carry && !(o.gal && gal.live && !o.main)) {
+    if (o && !tidal.running && (!o.sys || (ar && o.id === 'sun')) && !(o.main && controls) && !carry && !(o.gal && gal.live && !o.main)) {
       const tgt = o.sys ? sysG : o.main ? galG : o.g; plane.setFromNormalAndCoplanarPoint(o.gal && !o.main ? fwd.set(0, 1, 0).applyQuaternion(galG.quaternion) : camera.getWorldDirection(fwd), tgt.getWorldPosition(new V3()));
       castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) drag = { o, tgt, off: tgt.getWorldPosition(new V3()).sub(h) };
     }
@@ -575,13 +605,17 @@ function move(e) {
     if (ptr.size === 1) { spin(dx * .008, dy * .008); insp.fx = dx * .45; insp.fy = dy * .45; }
     else { const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); insp.r = clamp(insp.r * d / (pinch || d), .04, insp.land ? 1.6 : .42); pinch = d; } return;
   }
+  if (!ptr.size && e.pointerType === 'mouse' && !insp && mode !== 'intro') { const on = e.target.tagName === 'CANVAS'; hover = on ? pick(e) : null; document.body.style.cursor = hover ? 'pointer' : ''; return; }
   if (!ptr.has(e.pointerId)) return; const p = ptr.get(e.pointerId); moved += Math.hypot(e.clientX - p[0], e.clientY - p[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]);
   if (ptr.size === 2) {
     const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), k = d / (pinch || d); pinch = d;
     if (controls && !drag) return;
     const q = sel || down.o; if (mode === 'room' && !q) scaleRoom(k); else if (mode === 'room' && !q.sys) { q.r = clamp(q.r * k, .02, 1.5); if (q === sel) $('#size').value = Math.log(q.r); showScale(q); }
     else if (mode === 'galaxy') galG.scale.setScalar(clamp(galG.scale.x * k, .3, 4));
-    else if (mode === 'system') { S.scale = clamp(S.scale * k, .3, 4); sysG.scale.setScalar(S.scale); ui(); }
+    else if (mode === 'system') { Z.v = clamp(Z.v * k, Z.b * .3, Z.b * 6); sysG.scale.setScalar(Z.v); ui(); }
+    if (ar && mode !== 'room') { const G = mode === 'galaxy' ? galG : sysG, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, u = 2 * G.position.distanceTo(camera.position) / camera.projectionMatrix.elements[5] / innerHeight; if (mid && ptr.size === 2) G.position.addScaledVector(tmp.set(1, 0, 0).applyQuaternion(camera.quaternion), (mx - mid[0]) * u).addScaledVector(tmp.set(0, 1, 0).applyQuaternion(camera.quaternion), -(my - mid[1]) * u); mid = [mx, my]; }
+  } else if (ar && !drag && mode !== 'room' && moved > 6) { // jeden palec obraca i przechyla cały model
+    const dx = e.clientX - p[0], dy = e.clientY - p[1]; if (mode === 'galaxy') { galG.rotation.y += dx * .007; galG.rotation.x = clamp(galG.rotation.x + dy * .006, -.6, 1.5); } else { sysIn.rotation.y += dx * .007; if (mode === 'system') sysG.rotation.x = clamp(sysG.rotation.x + dy * .006, -.6, 1.5); }
   } else if (drag && moved > 6 && !(nova && drag.o === nova.o && !nova.fired)) {
     grav.rest = false;
     castFrom(e); const h = ray.ray.intersectPlane(plane, new V3()); if (h) { h.add(drag.off); if (drag.o.gal && !drag.o.main) { galG.worldToLocal(h); if (h.length() > 1.6) h.setLength(1.6); } drag.tgt.position.copy(h); if (cracks.visible && nova) burst.position.copy(drag.o.g.getWorldPosition(tmp)); }
@@ -591,7 +625,8 @@ function move(e) {
 let tap = null, multi = false, tapT;
 function tapped(e) {
   if (carry || tidal.running || gal.running) return;
-  const o = down.o, twice = tap && e.timeStamp - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 36, hit = twice ? tap.o || o : o; clearTimeout(tapT);
+  if (e.pointerType === 'mouse') return select(focus = down.o); // na komputerze wystarczy jedno kliknięcie
+  focus = down.o; endT = -9; const o = down.o, twice = tap && e.timeStamp - tap.t < 380 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 36, hit = twice ? tap.o || o : o; clearTimeout(tapT);
   if (twice) { tap = null; if (hit) { S.tapHint = 9; $('#toast').hidden = true; select(hit); } return; }
   tap = { o, t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (sel && sel !== o) select(null);
@@ -614,25 +649,27 @@ function thumb(b) { // miniatura na półce
   if (b.k === 'star' && b.c) { s.background = `radial-gradient(circle at 42% 38%,${rgb(b.c[2])} 0,${rgb(b.c[1])} 48%,${rgb(b.c[0])} 100%)`; s.boxShadow = `0 0 ${b.dead ? 18 : 14}px 1px ${b.color}`; if (b.r < .1) s.cssText += 'width:20px;height:20px;margin:13px'; }
   else if (b.gen) { const q = b.gen, C = q.t === 'gas' ? q.c : q.t === 'lava' ? [[50, 24, 20], [255, 110, 20], [60, 28, 22], [255, 170, 60]] : [q.sea, q.land, q.sea.map(v => v * 1.4), q.hi]; const c = k => `rgb(${C[k].map(Math.round)})`; s.background = `radial-gradient(circle at 34% 30%,#fff3 0,#0000 45%,#000b 100%),linear-gradient(${q.t === 'gas' ? 8 : 52}deg,${c(0)} 12%,${c(1)} 30%,${c(2)} 48%,${c(3)} 62%,${c(1)} 78%,${c(0)})`; }
   else if (b.k === 'hole') { i.className = 'p-hole'; if (b.tint) { const c = rgb(b.tint.slice(0, 3)); s.boxShadow = `0 0 0 3px ${c},0 0 14px 5px ${c}`; } if (b.disk === 0) { s.boxShadow = '0 0 0 1.5px #fff9'; i.classList.add('nod'); } if (b.pair) i.classList.add('duo'); }
+  else if (b.k === 'set') { const n = b.dots.length; i.innerHTML = `<svg viewBox="0 0 46 46"><ellipse cx="23" cy="23" rx="19" ry="11" stroke-width="1" opacity=".6"/>${b.dots.map((c, q) => { const a = q / n * 6.283 + .5; return `<circle cx="${23 + Math.cos(a) * 14}" cy="${23 + Math.sin(a) * 9}" r="${7 - q * .9}" fill="${c}" stroke="${c === '#000' ? '#ff9a2b' : 'none'}" stroke-width="2"/>`; }).join('')}</svg>`; }
   else if (b.k === 'neb') { s.background = `radial-gradient(circle at 50% 50%,${b.th[2]} 0,#0000 34%),radial-gradient(circle at 34% 40%,${b.th[0]} 0,#0000 62%),radial-gradient(circle at 68% 62%,${b.th[1]} 0,#0000 66%)`; s.filter = 'blur(1.2px)'; }
   else if (b.k === 'con') { const X = b.stars.map(q => -q[1] * 15 * Math.cos(b.stars[0][2] * .01745)), Y = b.stars.map(q => -q[2]), x0 = Math.min(...X), y0 = Math.min(...Y), k = 40 / Math.max(Math.max(...X) - x0, Math.max(...Y) - y0), ox = 23 - (Math.max(...X) - x0) * k / 2, oy = 23 - (Math.max(...Y) - y0) * k / 2, P = X.map((x, n) => [(x - x0) * k + ox, (Y[n] - y0) * k + oy]);
     let l = ''; for (let n = 0; n < b.lines.length; n += 2) l += `M${P[b.lines[n]]}L${P[b.lines[n + 1]]}`; i.innerHTML = `<svg viewBox="0 0 46 46"><path d="${l}" stroke-width="1"/>${P.map((p, n) => `<circle cx="${p[0]}" cy="${p[1]}" r="${2.9 - b.stars[n][4] * .45}" fill="currentColor" stroke="none"/>`).join('')}</svg>`; }
-  else if (ICON[b.k] || b.k === 'craft') i.innerHTML = `<svg viewBox="0 0 46 46" stroke="${b.color}">${ICON[b.k] || ICON[b.id === 'roadster' ? 'roadster' : 'voyager']}</svg>`;
+  else if (ICON[b.id] || ICON[b.k] || b.k === 'craft') i.innerHTML = `<svg viewBox="0 0 46 46" stroke="${b.color}">${ICON[b.id] || ICON[b.k] || ICON.voyager}</svg>`;
   else s.backgroundImage = `radial-gradient(circle at 34% 30%,#fff3 0,#0000 45%,#000b 100%),url(textures/${b.tex}.jpg)`;
   return i;
 }
-function item(b, name, fn) { const x = document.createElement('button'), s = document.createElement('span'); s.textContent = name; x.append(thumb(b), s); x.onclick = fn; return x; }
+function item(b, name, fn) { const x = document.createElement('button'), s = document.createElement('span'); s.textContent = b.short || name; x.append(thumb(b), s); x.onclick = fn; return x; }
 function place(b) {
+  if (b.k === 'set') return scenario(b);
   if (objs.length > (b.pair ? 22 : 23)) return toast(T('To już 24 obiekty. Usuń któryś, żeby dodać następny.', 'Das sind schon 24 Objekte. Entfernen Sie eins, um ein neues hinzuzufügen.', 'That is already 24 objects. Remove one to add another.'));
   const d = b.k === 'planet' ? 1.3 : 1.9, dist = controls ? camera.position.distanceTo(controls.target) * .8 : d;
   if (!b.pair) { // wolne miejsce w kadrze; gdy go brak, to, co widać, zmniejsza się i układa razem z nowym obiektem
     select(null); const r = b.r * roomScale(), o = addObj(b.id, ahead(dist), r); o.hidden = true; const p = freeSpot(r * ext(o), dist); o.hidden = false;
     if (p) o.g.position.copy(p); else if (blocked()) o.g.position.y = clamp(o.g.position.y, .2, 2.6); else { const F = facing(), V = view(); fit(false, objs.filter(x => x === o || !x.hidden && seen(F, V, x))); }
     if (o.k === 'con' || o.k === 'neb') { camera.getWorldPosition(cp); o.g.rotation.y = Math.atan2(cp.x - o.g.position.x, cp.z - o.g.position.z); }
-    save(); ui(); if (b.k === 'hole' && objs.length > 1) toast(T('Naciśnij „Działaj”. Kilka czarnych dziur będzie też krążyć wokół siebie, aż się połączą.', 'Tippen Sie auf „Los“. Mehrere Schwarze Löcher umkreisen sich auch gegenseitig, bis sie verschmelzen.', 'Tap “Go”. Several black holes will also circle each other until they merge.')); return;
+    save(); ui(); if (b.k === 'hole' && objs.length > 1) toast(T('Naciśnij „Działaj”. Wszystko zacznie krążyć, a co podleci za blisko dziury, zostanie rozerwane.', 'Tippen Sie auf „Los“. Alles beginnt zu kreisen, und was dem Loch zu nahe kommt, wird zerrissen.', 'Tap “Go”. Everything starts to orbit, and whatever gets too close to the hole is torn apart.')); return;
   }
   const p = ahead(dist); p.x += (Math.random() - .5) * .3; p.y = clamp(p.y, .2, 2.6);
-  select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .42 : -.42))); save(); ui(); toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.'));
+  select(null); const sd = new V3(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize(); b.pair.forEach((id, i) => addObj(id, p.clone().addScaledVector(sd, i ? .28 : -.28))); save(); ui(); toast(T('Naciśnij „Działaj”, a czarne dziury zderzą się tak jak te, które usłyszał detektor LIGO.', 'Tippen Sie auf „Los“, und die Schwarzen Löcher kollidieren wie die, die der Detektor LIGO gehört hat.', 'Tap “Go” and the black holes will collide like the ones heard by the LIGO detector.'));
 }
 // Ponowne kliknięcie kategorii zwija półkę; na niskim ekranie (telefon poziomo) półka startuje zwinięta.
 const low = matchMedia('(max-height:520px)'); let cat = 0;
@@ -651,14 +688,15 @@ $('#look').onclick = () => sel && inspect(sel.id); $('#done').onclick = endInspe
 addEventListener('wheel', e => { if (insp && !insp.land) insp.r = clamp(insp.r * Math.exp(-e.deltaY * .0015), .04, .42); });
 $('#close').onclick = () => select(null);
 $('#act').onclick = startTidal; $('#slow').onclick = () => { slowmo = slowmo < 1 ? 1 : .25; ui(); }; $('#back').onclick = endTidal;
-$('#nova').onclick = startNova; $('#rip').onclick = rip; $('#undo').onclick = () => restore();
+$('#nova').onclick = () => startNova(); $('#end').onclick = () => startNova(endStar()); $('#mine').onclick = mine; $('#mini').onclick = () => { document.body.classList.toggle('slim'); ui(); };
+$('#planets').oninput = e => { S.planets = Math.exp(+e.target.value); ui(); }; $('#rip').onclick = rip; $('#undo').onclick = () => restore();
 $('#speed').oninput = e => { S.speed = +e.target.value; ui(); save(); };
 $('#today').onclick = () => { simT = Date.now(); S.speed = 1; ui(); save(); };
-$('#scale').oninput = e => { S.scale = Math.exp(+e.target.value); sysG.scale.setScalar(S.scale); ui(); };
+$('#scale').oninput = e => { Z.v = Z.b * Math.exp(+e.target.value); sysG.scale.setScalar(Z.v); ui(); };
 $('#aus').onclick = e => { const a = e.target.closest('button')?.dataset.au; if (a) { S.au = +a; layoutSystem(); studioView(); ui(); save(); } };
 $('#truesize').onchange = e => { S.real = e.target.checked; ui(); save(); };
 $('#centre').onclick = () => {
-  if (mode !== 'room') { centre(); studioView(); return ui(); }
+  if (mode !== 'room') { if (sysG.visible) { Z.v = Z.b = 1; sysG.scale.setScalar(1); layoutSystem(); } galG.rotation.y = 0; centre(); studioView(); return ui(); }
   if (unfit()) return; select(null);
   if (ar?.pose?.lost) { ar.recenter(); setTimeout(() => mode === 'room' && fit(), 500); } else { studioView(); fit(); } // zgubiony pokój: najpierw śledzenie od nowa
 };
@@ -688,4 +726,14 @@ if (window.top !== window) $('#arlic2').hidden = true;
 }
 studio(); setMode('intro');
 { const h = addObj('hole', new V3(0, 1.75, 0), .27); h.intro = true; }
-window.kosmos = { fit, land, wdS, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
+// Komputer: Esc zamyka, 1–4 zmienia tryb, spacja zatrzymuje czas, F dopasowuje widok
+let was = 4; addEventListener('keydown', e => {
+  if (mode === 'intro' || $('#about').open || e.ctrlKey || e.metaKey || e.altKey || e.target.type === 'range') return;
+  if (e.key === 'Escape') { if (insp) endInspect(); else if (sel) select(null); else $('#more').open = false; }
+  else if (/^[1-4]$/.test(e.key)) { const m = ['room', 'system', 'real', 'galaxy'][e.key - 1]; if (m !== mode) setMode(m); }
+  else if (e.key.toLowerCase() === 'f') $('#centre').click();
+  else if (e.key === ' ' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SUMMARY' && sysG.visible) { e.preventDefault(); if (S.speed) { was = S.speed; S.speed = 0; } else S.speed = was; ui(); }
+});
+for (const e of document.querySelectorAll('button[aria-label],summary[aria-label]')) e.title = e.getAttribute('aria-label');
+if (!isMobile() && arPossible()) { $('#go').hidden = true; $('#try').classList.add('main'); }
+window.kosmos = { SETS, fit, grav, scenario, mine, startNova, get focus() { return focus; }, set focus(o) { focus = o; }, trueSpin, land, wdS, S, objs, sys, camera, get controls() { return controls; }, get nova() { return nova; }, get ar() { return ar; }, get renderer() { return renderer; }, setMode, select, startNova, startTidal, endTidal, tidal, grav, gal, galG, addGal, place, byId, removeObj, rip, restore, cr, screen, addObj, inspect, endInspect, get insp() { return insp; }, shared, skip: s => { for (let i = 0; i < s * 20; i++) { clock += .05; tickNova(.05); } } };
